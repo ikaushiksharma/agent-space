@@ -16,9 +16,9 @@ const LINES = 8;
 const REFRESH_MS = 200;
 
 /** What an agent is doing, without opening it. */
-export function Peek({ session: { session, status }, x, y }: Props) {
+export function Peek({ session: { session, status, outside }, x, y }: Props) {
   const box = useRef<HTMLDivElement>(null);
-  const lines = useLastLines(session);
+  const lines = useLastLines(outside ? null : session);
   const [place, setPlace] = useState({ left: x + 18, top: y + 18 });
 
   useLayoutEffect(() => {
@@ -40,16 +40,17 @@ export function Peek({ session: { session, status }, x, y }: Props) {
       {status.prompt && <p>You asked: {status.prompt}</p>}
       {status.detail && <p>{status.detail}</p>}
       <Helpers helpers={status.helpers} />
-      <pre>{lines.join("\n")}</pre>
+      {outside ? <p>Runs in Terminal. Click to move it here.</p> : <pre>{lines.join("\n")}</pre>}
     </div>
   );
 }
 
 /** Reads the terminal without showing it. */
-function useLastLines(session: string) {
+function useLastLines(session: string | null) {
   const [lines, setLines] = useState<string[]>([]);
 
   useEffect(() => {
+    if (!session) return;
     let closed = false;
     let timer = 0;
     let terminal: Terminal | undefined;

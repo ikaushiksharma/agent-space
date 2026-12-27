@@ -2,7 +2,7 @@
 
 A Mac app that shows your coding agents at work in a small pixel office, and lets you answer them from there.
 
-**Status:** early. The app runs real Claude Code and Codex sessions in a pixel-art office. Working agents sit in their project's studio, finished ones wait in the review room and free ones are in the kitchen. An agent that needs you raises its hand, and you can allow or deny from there. Bringing in older chats comes next. See the [requirements](docs/PRD.md) and the [implementation plan](docs/IMPLEMENTATION.md).
+**Status:** early. The app runs real Claude Code and Codex sessions in a pixel-art office. Working agents sit in their project's studio, finished ones wait in the review room and free ones are in the kitchen. An agent that needs you raises its hand, and you can allow or deny from there. Older chats continue from the library, and Claude sessions that run in Terminal appear in the office and can be moved in. Using it all day, with a small window that stays on top, comes next. See the [requirements](docs/PRD.md) and the [implementation plan](docs/IMPLEMENTATION.md).
 
 ## Run it
 
@@ -27,7 +27,7 @@ window (React, xterm.js) ── Rust app ── private socket ── engine ─
 - **`sketches/`** are clickable design ideas with sample agents.
 - **`probes/`** are checks against the real Claude Code and Codex.
 
-Closing the window hides it, so notifications still arrive. Cmd+Q quits the app, and the agents keep working. The engine stops once its last session has ended and the app has quit.
+Closing the window hides it, so notifications still arrive. Cmd+Q quits the app, and the agents keep working. The engine stops once its last session has ended and the app has quit. If the Mac restarts while sessions are open, the app offers to bring them back.
 
 Notifications need the built app. They don't appear with `npm run dev`.
 

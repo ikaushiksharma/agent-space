@@ -145,6 +145,7 @@ The relay passes everything on unchanged and reads along. Allow and Deny are sen
 - Every image exists for day and night, with the same shapes. Only the set in use is loaded. The window's colours follow `prefers-color-scheme`, which the app sets for the whole window.
 - The office is drawn at its own small size and enlarged in whole steps, so pixels stay sharp and drawing stays cheap.
 - It is drawn from far to near, room by room, so walls and tables hide people correctly.
+- The garden is one small piece of lawn that repeats, with a few trees, lamps and benches from the same models. It grows with the office and only ever stands beside the building, so it can't hide a room.
 - One studio is exactly 112 pixels right and 38 down from the next. That is why any number of studios fits together without a seam.
 - Showing a new picture costs the Mac about the same however little changed. So agents type in short bursts and then rest, and rest longer while a terminal is open. Nothing is drawn while everyone rests or the window is hidden.
 - People walk at 30 pictures a second. A change of state is drawn at once.
@@ -153,18 +154,22 @@ The relay passes everything on unchanged and reads along. Allow and Deny are sen
 
 ### Bringing a chat in
 
-1. The app lists recent Claude Code and Codex chats by project.
-2. If the chat is closed, it resumes in a desk.
-3. If it's still open in Terminal and idle, the app asks first, closes it there, then resumes it. If it's busy, you wait until it finishes.
+1. The library lists past Claude Code and Codex chats by project. Claude's come from its chat files, of which only the start and end are read. Codex's come from its own server, started for a moment.
+2. If the chat is closed, it resumes in a desk. If it's at a desk already, that desk opens.
+3. If it's still open in Terminal and idle, **Move here** closes it there, then resumes it. If it's busy, you wait until it finishes. The app asks Claude to close and never forces it.
 
-A chat must never be open in two places, because both would write to the same history.
+A chat must never be open in two places, because both would write to the same history. For Claude, the app checks which sessions run. Codex keeps a lock file for each open chat. Its background program can hold that lock for a while after a terminal is closed, and then the app says so instead of opening the chat.
+
+**Claude sessions in Terminal** are read from the small status files Claude keeps for each running session, every two seconds and only while the window is visible. This needs no change to Claude's settings. They can be watched, but not answered, and they send no notification.
+
+**After a crash or a restart of the Mac**, the engine still knows which chats were at a desk, from `desks.json`. It leaves the list when you stop a session or the agent ends by itself, but not when it was cut off. The app then offers to bring them back.
 
 You get the conversation back, but not commands that were still running, or one-time permissions you had given.
 
 ### Claude Code and Codex together
 
 - Every desk has a small badge showing which agent it is.
-- Two desks can be opened side by side.
+- Two sessions can be opened side by side. The office is hidden meanwhile.
 - If two agents work in the same folder, the app warns you, because they can overwrite each other's changes. Later it can offer a separate Git worktree for each.
 - **Handover, later:** one agent writes a short note on the goal, what's done and what's left. The other starts with that note in the same folder.
 
@@ -179,7 +184,7 @@ You get the conversation back, but not commands that were still running, or one-
 | Codex's server | If it stops, every Codex desk loses its connection | Restart it and rejoin the chats, which are saved on disk |
 | Updates can break things | Codex labels its server command experimental, and some Claude files are undocumented | Keep each agent's code in its adapter, run `probes/` against new versions, and fall back to a plain terminal if a check fails |
 | Memory | Claude Code sessions measured 259 and 333 MB. Codex measured 85 to 135 MB per terminal, plus about 230 MB once for its server | Start Codex only when needed. Offer to close desks that have been idle for long, since they can be resumed |
-| Sessions outside the office | Another app's terminal can't be shown or typed into reliably | Claude sessions show state only, after you allow one settings change. Codex chats appear in the list to bring in, without live state |
+| Sessions outside the office | Another app's terminal can't be shown or typed into reliably | Claude sessions show their state only, until you move them in. Codex chats appear in the library, without live state |
 | OK button safety | A newer request could replace the one on screen | Each OK carries the request's own ID, and expired ones are refused |
 | Quick reply mixing with a half-typed message | Both use the same input line | The engine waits until the draft is sent or cleared |
 | Plain-text questions | Both agents report them as finished | Show "Ready to review" with the last line, no alert |
@@ -202,6 +207,7 @@ agent-space/
     server.rs    private socket, session list
     session.rs   one terminal
     status.rs    what an agent is doing, and its open requests
+    desks.rs     remembers open chats, for after a restart
     claude.rs    Claude adapter
     hooks.rs     receives Claude's events
     codex.rs     Codex adapter
@@ -209,9 +215,12 @@ agent-space/
   src-tauri/src/
     engine.rs    connection to the engine
     notify.rs    alerts and clicks
+    chats.rs     past chats of both agents
+    terminals.rs Claude sessions that run in Terminal
   src/
     App.tsx      sessions, and what is open
-    OfficeView, Peek, SessionBar, TerminalView, RequestCard, NewSession
+    OfficeView, Peek, SessionBar, SessionPanel, TerminalView, RequestCard, NewSession
+    Library, TerminalSession
     scene/
       office.ts    who sits where, and how they walk there
       painter.ts   draws the rooms and people
@@ -251,6 +260,7 @@ Each step ends with something you can use, and with a check that must pass.
 ### Step 5: moving in
 - Bring in old chats, restore after quitting, show outside Claude sessions, side-by-side view.
 - **Passes when** a chat moves from Terminal to the office with its history, and nothing is lost after a restart.
+- **Result, 28 December 2026:** passes with real programs. A Claude chat moved out of another terminal with its history. A Claude and a Codex chat both came back after the engine was killed. The Mac itself was not restarted for this. The garden adds about 0.4% of one core and under 10 MB, so the calm office with six agents now uses 3 to 4% in the test window.
 
 ### Step 6: all-day use
 - Small window, keep on top, hide text, clean removal. Then two weeks of real use.

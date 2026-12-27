@@ -9,6 +9,10 @@ export interface Session {
   cwd: string;
   agent: Agent | null;
   pid: number | null;
+  /** The agent's own ID for its chat, once it is known. */
+  chat: string | null;
+  /** It runs in Terminal, not here. */
+  outside?: boolean;
   /** The terminal's size. Zero if it is not known. */
   cols: number;
   rows: number;
@@ -48,6 +52,31 @@ export interface Request {
   only_here: boolean;
 }
 
+/** A past chat of an agent. */
+export interface Chat {
+  agent: Agent;
+  id: string;
+  cwd: string;
+  name: string;
+  prompt: string | null;
+  updated: number;
+}
+
+/** A session that was cut off, such as by a restart of the Mac. */
+export interface Desk {
+  session: string;
+  cwd: string;
+  name: string | null;
+}
+
+/** A Claude session that runs outside the office. */
+interface Terminal {
+  pid: number;
+  chat: string;
+  cwd: string;
+  status: Status;
+}
+
 export type Answer = "allow" | "deny" | "terminal";
 
 export interface TerminalOutput {
@@ -60,6 +89,37 @@ export const listSessions = () => invoke<Session[]>("list_sessions");
 
 export const startSession = (agent: Agent, cwd: string, task: string, cols: number, rows: number) =>
   invoke<string>("start_session", { agent, cwd, task, cols, rows });
+
+export const listChats = (agent: Agent) => invoke<Chat[]>("list_chats", { agent });
+
+/** Continues a past chat, and returns its session. */
+export const openChat = ({ agent, id, cwd }: Chat, cols: number, rows: number) =>
+  invoke<string>("open_chat", { agent, chat: id, cwd, cols, rows });
+
+const fromTerminal = ({ pid, chat, cwd, status }: Terminal): Session => ({
+  session: `terminal-${pid}`,
+  agent: "claude",
+  outside: true,
+  cols: 0,
+  rows: 0,
+  pid,
+  chat,
+  cwd,
+  status,
+});
+
+export const listTerminals = () => invoke<Terminal[]>("list_terminals").then((found) => found.map(fromTerminal));
+
+export const onTerminals = (use: (sessions: Session[]) => void) =>
+  listen<Terminal[]>("terminals", ({ payload }) => use(payload.map(fromTerminal)));
+
+/** Closes the session in Terminal and continues its chat here. Returns the new session. */
+export const moveTerminal = ({ pid, chat, cwd }: Session, cols: number, rows: number) =>
+  invoke<string>("move_terminal", { pid, chat, cwd, cols, rows });
+
+export const lostSessions = () => invoke<Desk[]>("lost_sessions");
+export const restoreSessions = (cols: number, rows: number) => invoke<void>("restore_sessions", { cols, rows });
+export const forgetLostSessions = () => invoke<void>("forget_lost_sessions");
 
 /** The error when agents still run in the engine of an earlier version of the app. */
 export const OUTDATED_ENGINE = "outdated-engine";

@@ -403,3 +403,50 @@ function robot(frame: number, cloth: Color) {
   b.group.scale.setScalar(1.5);
   return b.group;
 }
+
+/** Everything in the garden stands on the point 0, 0, 0. */
+export const plants = {
+  tree() {
+    const b = new Builder();
+    b.can("#8d6a4c", 0.28, 1.7, 0, 0, 0, 0.2);
+    b.ball("#5f8a5a", 1.35, 0, 2.6, 0);
+    b.ball("#6f9a62", 1.05, 0.55, 3.45, 0.2);
+    b.ball("#7ba56d", 0.8, -0.35, 3.9, 0.25);
+    return b.group;
+  },
+  "tree-small"() {
+    const b = new Builder();
+    b.can("#8d6a4c", 0.2, 1, 0, 0, 0, 0.15);
+    b.ball("#6f9a62", 0.95, 0, 1.7, 0);
+    b.ball("#86ad72", 0.65, 0.3, 2.35, 0.15);
+    return b.group;
+  },
+  bush() {
+    const b = new Builder();
+    b.ball("#5f8a5a", 0.7, 0, 0.35, 0);
+    b.ball("#6f9a62", 0.55, 0.75, 0.25, 0.1);
+    for (const [x, y, z] of [[-0.2, 0.95, 0.35], [0.35, 0.65, 0.6], [0.9, 0.7, 0.35]] as const) b.ball("#f0d9c4", 0.1, x, y, z);
+    return b.group;
+  },
+  bench() {
+    const b = new Builder();
+    for (const x of [-1, 1]) b.box(INK, 0.14, 0.5, 0.6, x, 0, 0);
+    b.box(WOOD, 2.5, 0.12, 0.7, 0, 0.5, 0);
+    b.box(WOOD, 2.5, 0.4, 0.1, 0, 0.8, -0.36);
+    return b.group;
+  },
+  lamp() {
+    const b = new Builder();
+    b.can(INK, 0.22, 0.14, 0, 0, 0);
+    b.can(INK, 0.08, 2.1, 0, 0, 0);
+    const light = b.box("#fff1c4", 0.44, 0.5, 0.44, 0, 2.1, 0);
+    if (isNight) light.material = new THREE.MeshBasicMaterial({ color: "#ffd98a" });
+    b.box(INK, 0.6, 0.12, 0.6, 0, 2.6, 0);
+    return b.group;
+  },
+  stone() {
+    const b = new Builder();
+    b.box("#d8cab2", 2, 0.06, 1.2, 0, 0, 0);
+    return b.group;
+  },
+};

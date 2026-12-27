@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use agent_engine::protocol::{Call, Command, Frame, Message, SessionId, SessionInfo, Status, VERSION};
+use agent_engine::protocol::{Call, Command, Desk, Frame, Message, SessionId, SessionInfo, Status, VERSION};
 use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
 use tauri::ipc::{Channel, InvokeResponseBody, IpcResponse};
@@ -111,6 +111,20 @@ impl Engine {
             self.0.alerts.update(&session.session, &session.status, true);
         }
         Ok(sessions)
+    }
+
+    pub fn lost(&self) -> Result<Vec<Desk>> {
+        match self.ask(Command::Lost)? {
+            Message::Lost { desks, .. } => Ok(desks),
+            _ => bail!("the engine sent an unexpected answer"),
+        }
+    }
+
+    pub fn pid(&self) -> Result<u32> {
+        match self.ask(Command::Hello)? {
+            Message::Hello { pid, .. } => Ok(pid),
+            _ => bail!("the engine sent an unexpected answer"),
+        }
     }
 
     pub fn input(&self, session: SessionId, data: Vec<u8>) -> Result<()> {
@@ -247,6 +261,7 @@ impl Engine {
                     message @ (Message::Ok { id }
                     | Message::Hello { id, .. }
                     | Message::Sessions { id, .. }
+                    | Message::Lost { id, .. }
                     | Message::Error { id, .. }),
                 ) => {
                     if let Some(reply) = waiting.lock().unwrap().remove(&id) {
@@ -320,6 +335,7 @@ mod tests {
             cwd: "/".into(),
             argv: vec!["/bin/cat".into()],
             agent: None,
+            chat: None,
             cols: 80,
             rows: 24,
         };

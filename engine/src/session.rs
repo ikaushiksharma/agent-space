@@ -2,6 +2,7 @@
 
 use std::collections::VecDeque;
 use std::io::{Read, Write};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{SyncSender, TrySendError};
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -17,6 +18,8 @@ use crate::title::TitleReader;
 const HISTORY: usize = 1024 * 1024;
 /// How long an agent gets to save its chat after being asked to stop.
 const STOP_GRACE: Duration = Duration::from_secs(5);
+/// Exit codes after a hangup, a kill and a polite request to end.
+const SIGNALLED: [u32; 3] = [129, 137, 143];
 
 pub type ViewerId = u64;
 
@@ -26,12 +29,20 @@ pub struct Session {
     master: Mutex<Box<dyn MasterPty + Send>>,
     writer: Mutex<Box<dyn Write + Send>>,
     output: Arc<Mutex<Output>>,
+    stopped: Arc<AtomicBool>,
 }
 
 pub enum Event {
     Title(String),
     /// Sent once, after the last output was delivered.
-    Exited(u32),
+    Exited(Exit),
+}
+
+#[derive(Clone, Copy)]
+pub struct Exit {
+    pub code: u32,
+    /// Something else ended the program, such as the Mac shutting down.
+    pub was_cut_off: bool,
 }
 
 #[derive(Default)]
@@ -64,8 +75,9 @@ impl Session {
         let writer = pair.master.take_writer()?;
         let output = Arc::new(Mutex::new(Output::default()));
         let pid = child.process_id();
+        let stopped = Arc::new(AtomicBool::new(false));
 
-        let (shared, id) = (output.clone(), options.session.clone());
+        let (shared, id, by_us) = (output.clone(), options.session.clone(), stopped.clone());
         thread::Builder::new().name(format!("read {id}")).spawn(move || {
             let mut titles = TitleReader::default();
             let mut buffer = [0; 16 * 1024];
@@ -73,12 +85,16 @@ impl Session {
                 shared.lock().unwrap().push(&id, &buffer[..count]);
                 titles.read(&buffer[..count], |title| on_event(Event::Title(title)));
             }
-            let code = child.wait().map_or(1, |status| status.exit_code());
+            let status = child.wait().unwrap_or_else(|_| portable_pty::ExitStatus::with_exit_code(1));
+            let code = status.exit_code();
+            // Programs that save their work first then exit with 128 and the signal's number.
+            let was_signalled = status.signal().is_some() || SIGNALLED.contains(&code);
+            let exit = Exit { code, was_cut_off: was_signalled && !by_us.load(Ordering::SeqCst) };
             shared.lock().unwrap().ended = true;
-            on_event(Event::Exited(code));
+            on_event(Event::Exited(exit));
         })?;
 
-        Ok(Self { options, pid, master: Mutex::new(pair.master), writer: Mutex::new(writer), output })
+        Ok(Self { options, pid, master: Mutex::new(pair.master), writer: Mutex::new(writer), output, stopped })
     }
 
     /// Sends the history and then live output. Both happen under one lock, so nothing is lost or repeated.
@@ -118,6 +134,7 @@ impl Session {
     /// Asks the program to end, then forces it if it has not ended in time.
     pub fn stop(&self) {
         let Some(pid) = self.pid.and_then(|pid| i32::try_from(pid).ok()) else { return };
+        self.stopped.store(true, Ordering::SeqCst);
         signal_group(pid, libc::SIGTERM);
         let output = self.output.clone();
         thread::spawn(move || {
@@ -153,11 +170,17 @@ impl Output {
     }
 }
 
-/// Runs through the user's login shell, because apps opened from Finder don't get their PATH.
-fn command(options: &StartOptions, extra: &[String]) -> CommandBuilder {
+/// The user's login shell, ready to run a program given as further arguments. Apps opened from
+/// Finder don't get the user's PATH, but a login shell does.
+pub fn login_shell() -> (String, [&'static str; 5]) {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
+    (shell, ["-l", "-i", "-c", r#"exec "$@""#, "agent-space"])
+}
+
+fn command(options: &StartOptions, extra: &[String]) -> CommandBuilder {
+    let (shell, arguments) = login_shell();
     let mut command = CommandBuilder::new(shell);
-    command.args(["-l", "-i", "-c", r#"exec "$@""#, "agent-space"]);
+    command.args(arguments);
     // Options end at `--`. What follows is the task.
     let end = options.argv.iter().position(|argument| argument == "--").unwrap_or(options.argv.len());
     command.args(&options.argv[..end]);

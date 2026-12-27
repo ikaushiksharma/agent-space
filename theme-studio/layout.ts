@@ -87,3 +87,42 @@ export const rooms = {
 
 /** New agents appear here and leaving ones disappear. */
 export const outside = { x: 30.6, z: 10.4 };
+
+/** How far the garden lies below the office floor. */
+export const ground = -1.35;
+
+/**
+ * The garden around the office. `end` counts from the right edge of the last studio, and `every`
+ * repeats behind each studio, so the garden grows with the office.
+ */
+export const garden = {
+  every: [
+    { sprite: "tree", x: 2.2, z: -15.2 },
+    { sprite: "bush", x: 5.2, z: -13.4 },
+    { sprite: "tree-small", x: 8.6, z: -14.4 },
+  ],
+  fixed: [
+    { sprite: "tree", x: -4.6, z: -7.5 },
+    { sprite: "bush", x: -2.6, z: -2.6 },
+    { sprite: "tree-small", x: -4.4, z: 2.4 },
+    { sprite: "bush", x: -2.4, z: 8.8 },
+    { sprite: "tree", x: -5.4, z: 14.4 },
+    { sprite: "bush", x: 4.2, z: 14.4 },
+    { sprite: "bush", x: 6, z: 14.9 },
+    { sprite: "bench", x: 13.4, z: 15.6 },
+    { sprite: "bush", x: 21.4, z: 14.6 },
+    { sprite: "lamp", x: 27.6, z: 15.4 },
+    { sprite: "lamp", x: 33.8, z: 19.6 },
+    { sprite: "tree-small", x: 20.4, z: 21.5 },
+    { sprite: "tree", x: 8.4, z: 23 },
+    { sprite: "bush", x: 36.2, z: 13.6 },
+  ],
+  end: [
+    { sprite: "bush", x: 3, z: -8.8 },
+    { sprite: "tree", x: 5.6, z: -4.6 },
+    { sprite: "lamp", x: 3, z: 4.4 },
+    { sprite: "tree-small", x: 5.4, z: 9.6 },
+  ],
+  /** Stepping stones from the front door. */
+  path: { x: 30.6, from: 13, step: 1.75, count: 16 },
+};

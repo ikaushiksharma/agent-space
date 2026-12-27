@@ -5,7 +5,9 @@ import { helperCount } from "../status";
 import { bounds, floorAt, Painter, type Point, project, robotPlaces } from "./painter";
 import { theme } from "./theme";
 
-export type Target = { agent: string } | { desk: { project: string | null } } | null;
+export type Target = { agent: string } | { desk: { project: string | null } } | { library: true } | null;
+/** A room the view turns to while its panel is open. */
+export type RoomInUse = "entrance" | "library" | null;
 
 interface Events {
   onPick: (target: Target) => void;
@@ -38,7 +40,7 @@ const RAISED_HAND = 9;
 /** Below this many points per drawn pixel, room names would cover their rooms. */
 const READABLE = 1.4;
 
-const ENTRANCE = { x: theme.outside.x, z: theme.outside.z - 5 };
+const middle = ({ x }: { x: number[] }) => ({ x: (x[0]! + x[1]!) / 2, z: 6 });
 
 export class Scene {
   private readonly office = new Office(theme);
@@ -58,8 +60,7 @@ export class Scene {
   /** The view follows the office and the selected agent until you move it yourself. */
   private isManual = false;
   private selected: string | null = null;
-  /** Someone new is about to come in. */
-  private isExpecting = false;
+  private room: RoomInUse = null;
   private shown: { x: number; y: number; id: string; height: number }[] = [];
 
   private burst = 0;
@@ -88,11 +89,11 @@ export class Scene {
     this.layer.replaceChildren();
   }
 
-  update(agents: Agent[], selected: string | null, isExpecting: boolean) {
+  update(agents: Agent[], selected: string | null, room: RoomInUse) {
     const goal = this.focus();
-    if (selected !== this.selected || isExpecting !== this.isExpecting) this.isManual = false;
+    if (selected !== this.selected || room !== this.room) this.isManual = false;
     this.selected = selected;
-    this.isExpecting = isExpecting;
+    this.room = room;
     this.office.update(agents, !this.motion.matches);
     const next = this.focus();
     if (!this.isManual || goal?.x !== next?.x || goal?.z !== next?.z) this.frame();
@@ -117,9 +118,9 @@ export class Scene {
     this.request = requestAnimationFrame((now) => this.draw(now));
   }
 
-  /** The selected person's place, also while they are still walking there. Or the door, for someone new. */
+  /** The room in use, or the selected person's place, also while they are still walking there. */
   private focus() {
-    if (this.isExpecting) return ENTRANCE;
+    if (this.room) return middle(theme.rooms[this.room]);
     return this.selected ? this.office.people.get(this.selected)?.spot : undefined;
   }
 
@@ -230,7 +231,8 @@ export class Scene {
     const boxes: { x: number; y: number; width: number; height: number }[] = [];
     const isUrgent = (person: Person) => Number(person.agent.state === "needs-you");
     for (const person of people.toSorted((a, b) => isUrgent(b) - isUrgent(a))) {
-      const { id, name, state } = person.agent;
+      const { id, state, outside } = person.agent;
+      const name = outside ? `>_ ${person.agent.name}` : person.agent.name;
       const at = toWindow(project(person.x, person.z));
       at.y -= (PERSON_HEIGHT + (person.place === "front" ? RAISED_HAND : 0)) * css;
       const line = state === "needs-you" ? "\nNeeds you" : state === "failed" ? "\nFailed" : "";
@@ -317,7 +319,7 @@ export class Scene {
       }
       const target = this.targetAt(position(event));
       canvas.style.cursor = target ? "pointer" : "default";
-      canvas.title = target && "desk" in target ? "Start a session here" : "";
+      canvas.title = !target || "agent" in target ? "" : "desk" in target ? "Start a session here" : "Continue an older chat";
       this.events.onHover(target && "agent" in target ? target.agent : null, position(event));
     }, { signal });
     canvas.addEventListener("pointerup", (event) => {
@@ -363,8 +365,9 @@ export class Scene {
       return owner ? { agent: owner.agent.id } : { desk: { project: this.office.studios[index]?.project ?? null } };
     }
     const { x, z } = floorAt(point);
-    const { entrance } = theme.rooms;
-    if (z > 2 && z < 11.5 && x > entrance.x[0]! && x < entrance.x[1]!) return { desk: { project: null } };
+    const isIn = (room: { x: number[] }) => z > 2 && z < 11.5 && x > room.x[0]! && x < room.x[1]!;
+    if (isIn(theme.rooms.entrance)) return { desk: { project: null } };
+    if (isIn(theme.rooms.library)) return { library: true };
     return null;
   }
 }

@@ -66,7 +66,8 @@ This is the most important design choice.
 | Appears in a desk | Yes | Claude Code: yes. Codex: only after you bring it in |
 | Shows state and raises a hand | Yes | Claude Code only |
 | Full live terminal in the app | Yes | No, only its latest activity |
-| Type and approve in the app | Yes | No, one click opens its Terminal tab |
+| Notification when it needs you | Yes | No |
+| Type and approve in the app | Yes | Only after you move it in |
 
 When the app starts a session, it owns that terminal and can show and control everything. A session started in Terminal belongs to Terminal. To bring one in, it is closed there, with your permission, and the same conversation resumes in a desk.
 
@@ -84,7 +85,7 @@ When the app starts a session, it owns that terminal and can show and control ev
 ### Requirements for version one
 
 1. **Start a session** by clicking an empty desk, choosing Claude Code or Codex, a project folder and the task.
-2. **Bring chats in.** Recent Claude Code and Codex chats can be continued in a desk. Claude sessions still running in Terminal also appear automatically.
+2. **Bring chats in.** Past Claude Code and Codex chats can be found in the library and continued in a desk. Claude sessions still running in Terminal also appear automatically, and an idle one can be moved in.
 3. **Peek on hover.** The last few terminal lines appear beside the pointer.
 4. **Use the terminal on click.** The view moves to that desk and opens the real terminal beside it. Anything that works in Terminal works here.
 5. **Answer quickly.** A waiting agent shows what it needs, with an OK button and a text box.
@@ -92,7 +93,7 @@ When the app starts a session, it owns that terminal and can show and control ev
 7. **Notify once per request.** Clicking the notification opens that desk.
 8. **Show the essentials:** session name, project, your latest request, current step and time in that state.
 9. **Session bar.** Every session has a numbered slot, so a number key takes you to it.
-10. **Close safely.** Agents keep working when the window closes. Stopping them is a separate, clear action.
+10. **Close safely.** Agents keep working when the window closes. Stopping them is a separate, clear action. After a restart of the Mac, the app offers to bring back what was open.
 11. **All-day window.** Resizable, with "keep on top" and a switch that hides text while screen sharing.
 12. **Clean install and removal.** The app shows any change to your Claude Code settings first, and can undo it.
 
@@ -131,6 +132,7 @@ An agent that needs you stays at its desk, turns red and raises its hand. It nev
 
 - An angled, cutaway view of one floor, like a small model on your desk.
 - Light, warm colours with dark outlines, and a night version with glowing screens. It follows the Mac's setting, or stays light or dark if you choose that. Each project has its own floor and clothing colour.
+- The building stands in a quiet garden. It is only decoration, so it stays sparse and never competes with the agents.
 - Round-headed characters with simple faces.
 - Red is used only for "needs you".
 - Pixel lettering for titles, buttons and room names. Names, messages and terminals use normal fonts.

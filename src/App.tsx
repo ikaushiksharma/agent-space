@@ -1,59 +1,82 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
-  type Agent,
-  type Answer,
-  answerRequest,
+  type Chat,
   continueSessions,
+  type Desk,
+  forgetLostSessions,
   listSessions,
+  listTerminals,
+  lostSessions,
+  moveTerminal,
   onEngineLagged,
   onEngineLost,
   onOpenSession,
   onSessionExited,
   onSessionStatus,
+  onTerminals,
+  openChat,
   OUTDATED_ENGINE,
+  restoreSessions,
   type Session,
   startSession,
-  stopSession,
 } from "./engine";
-import { Helpers } from "./Helpers";
+import { Library } from "./Library";
 import { NewSession } from "./NewSession";
 import { OfficeView } from "./OfficeView";
 import { OldSessions } from "./OldSessions";
-import { RequestCard } from "./RequestCard";
 import { assignColors } from "./scene/office";
 import { theme } from "./scene/theme";
 import { SessionBar } from "./SessionBar";
-import { agentNames, duration, folderName, sessionName, stateLabel } from "./status";
-import { TerminalView } from "./TerminalView";
+import { SessionPanel } from "./SessionPanel";
+import { folderName, sessionName, stateLabel } from "./status";
+import { TerminalSession } from "./TerminalSession";
 
 const LAST_SESSION = "last-session";
 const WIDE = "wide";
 const NONE: Session[] = [];
+/** The size a terminal starts with. Its panel sets the real one right after. */
+const SIZE = [100, 30] as const;
+
+type Page = { name: "new"; folder: string | null } | { name: "library" };
 
 export function App() {
   const [listed, setSessions] = useState<Session[] | null>(null);
-  const sessions = listed ?? NONE;
+  const [terminals, setTerminals] = useState<Session[]>(NONE);
   const [selected, setSelected] = useState<string | null>(null);
-  /** The form for a new session, and the folder it starts with. */
-  const [form, setForm] = useState<{ folder: string | null } | null>(null);
+  /** The second session of two side by side. Null inside means it is still being chosen. */
+  const [beside, setBeside] = useState<{ session: string | null } | null>(null);
+  const [page, setPage] = useState<Page | null>(null);
   const [isWide, setIsWide] = useState(() => localStorage.getItem(WIDE) === "yes");
   const [notice, setNotice] = useState<string | null>(null);
+  const [lost, setLost] = useState<Desk[]>([]);
   const [outdated, setOutdated] = useState(false);
   const now = useNow(30_000);
+  const report = useCallback((error: unknown) => setNotice(String(error)), []);
+
+  const own = listed ?? NONE;
+  const sessions = useMemo(() => {
+    // A session at a desk also has a file like those in Terminal.
+    const isOwn = ({ pid, chat }: Session) => own.some((item) => item.pid === pid || item.chat === chat);
+    return [...own, ...terminals.filter((session) => !isOwn(session))];
+  }, [own, terminals]);
   const colors = useProjectColors(sessions);
 
-  const refresh = useCallback(
-    () =>
-      listSessions()
-        .then(setSessions)
-        .catch((error) => (error === OUTDATED_ENGINE ? setOutdated(true) : setNotice(String(error)))),
-    [],
-  );
+  const refresh = useCallback(async () => {
+    try {
+      setSessions(await listSessions());
+      setLost(await lostSessions());
+    } catch (error) {
+      if (error === OUTDATED_ENGINE) setOutdated(true);
+      else report(error);
+    }
+  }, [report]);
 
   const select = useCallback((session: string | null) => {
     setSelected(session);
-    setForm(null);
+    setPage(null);
+    setBeside((current) => (session && current?.session !== session ? current : null));
+    if (session) setNotice(null);
     if (session) localStorage.setItem(LAST_SESSION, session);
     else localStorage.removeItem(LAST_SESSION);
   }, []);
@@ -64,26 +87,30 @@ export function App() {
         setSessions((current) => current?.map((item) => (item.session === session ? { ...item, status } : item)) ?? null),
       ),
       onSessionExited((session, code) => {
-        setSessions((current) => current?.filter((item) => item.session !== session) ?? null);
         setSelected((current) => (current === session ? null : current));
+        setBeside((current) => (current?.session === session ? null : current));
         setNotice(code === 0 ? "The session ended." : `The session ended with code ${code}.`);
+        refresh();
       }),
+      onTerminals(setTerminals),
       onOpenSession(select),
       onEngineLagged(refresh),
       onEngineLost(() => {
         setSelected(null);
+        setBeside(null);
         setNotice("The background engine stopped, so its sessions ended. Your chats are saved.");
         refresh();
       }),
     ];
     // Listed only once the listeners are in place, so no change falls in between.
     Promise.all(listeners)
-      .then(refresh)
-      .then(() => setSelected((current) => current ?? localStorage.getItem(LAST_SESSION)));
+      .then(() => Promise.all([refresh(), listTerminals().then(setTerminals)]))
+      .then(() => setSelected((current) => current ?? localStorage.getItem(LAST_SESSION)))
+      .catch(report);
     return () => {
       for (const listener of listeners) listener.then((stop) => stop());
     };
-  }, [refresh, select]);
+  }, [refresh, select, report]);
 
   // Cmd+1 to Cmd+9 open the sessions in the order of the bar.
   useEffect(() => {
@@ -97,31 +124,37 @@ export function App() {
     return () => window.removeEventListener("keydown", open, true);
   }, [sessions, select]);
 
-  async function start(agent: Agent, cwd: string, task: string) {
+  /** Shows the session that some work leads to, or what went wrong. */
+  async function show(starting: Promise<string>) {
     try {
       setNotice(null);
-      const session = await startSession(agent, cwd, task, 100, 30);
+      const session = await starting;
       await refresh();
       select(session);
     } catch (error) {
-      setNotice(String(error));
+      report(error);
     }
   }
 
   async function moveOldSessions() {
     try {
-      await continueSessions(100, 30);
+      await continueSessions(...SIZE);
       setOutdated(false);
       setNotice(null);
     } catch (error) {
-      setNotice(String(error));
+      report(error);
     }
     await refresh();
   }
 
-  function openForm(folder: string | null) {
+  const settleLost = (work: Promise<void>) => {
+    setLost([]);
+    return work.catch(report).then(refresh);
+  };
+
+  function openPage(next: Page) {
     select(null);
-    setForm({ folder });
+    setPage(next);
   }
 
   function toggleWide() {
@@ -129,94 +162,143 @@ export function App() {
     setIsWide(!isWide);
   }
 
-  const answer = (session: string, request: number, choice: Answer) =>
-    answerRequest(session, request, choice).catch((error) => setNotice(String(error)));
-
   const current = sessions.find((item) => item.session === selected);
-  const request = current?.status.requests[0];
+  const others = own.filter((item) => item.session !== selected);
+  const second = current && !current.outside ? beside : null;
+  const secondSession = others.find((item) => item.session === second?.session);
+  const isOpen = outdated || current || page;
+  const isFull = second || (current && !current.outside && isWide);
 
-  const isOpen = outdated || current || form;
+  function panels() {
+    if (outdated) return <main className="panel"><OldSessions onContinue={moveOldSessions} /></main>;
+    if (current?.outside) {
+      const move = () => show(moveTerminal(current, ...SIZE));
+      return <TerminalSession key={current.session} session={current} now={now} onMove={move} onClose={() => select(null)} />;
+    }
+    if (current) {
+      return (
+        <>
+          <SessionPanel
+            session={current}
+            now={now}
+            onError={setNotice}
+            buttons={
+              <>
+                {!second && others.length > 0 && (
+                  <button className="size" onClick={() => setBeside({ session: null })}>Side by side</button>
+                )}
+                {!second && <button className="size" onClick={toggleWide}>{isWide ? "Show office" : "Hide office"}</button>}
+                <button onClick={() => select(second?.session ?? null)}>Close</button>
+              </>
+            }
+          />
+          {second && !secondSession && (
+            <Chooser sessions={others} onChoose={(session) => setBeside({ session })} onClose={() => setBeside(null)} />
+          )}
+          {secondSession && (
+            <SessionPanel
+              session={secondSession}
+              now={now}
+              onError={setNotice}
+              buttons={<button onClick={() => setBeside(null)}>Close</button>}
+            />
+          )}
+        </>
+      );
+    }
+    if (page?.name === "library") {
+      const open = (chat: Chat) => show(openChat(chat, ...SIZE));
+      return <Library sessions={sessions} onOpen={open} onSelect={select} onClose={() => setPage(null)} />;
+    }
+    return (
+      page && (
+        <main className="panel">
+          <NewSession
+            key={page.folder}
+            sessions={sessions}
+            startIn={page.folder}
+            onStart={(agent, cwd, task) => show(startSession(agent, cwd, task, ...SIZE))}
+            onLibrary={() => openPage({ name: "library" })}
+            onClose={() => setPage(null)}
+          />
+        </main>
+      )
+    );
+  }
 
   return (
-    <div className={`app ${isOpen ? "open" : ""} ${current && isWide ? "wide" : ""}`}>
-      {notice && (
-        <div className="notice" role="status">
-          {notice}
-          <button onClick={() => setNotice(null)}>Dismiss</button>
-        </div>
-      )}
+    <div className={`app ${isOpen ? "open" : ""} ${isFull ? "wide" : ""}`}>
+      <div className="notices">
+        {notice && (
+          <div className="notice" role="status">
+            {notice}
+            <button onClick={() => setNotice(null)}>Dismiss</button>
+          </div>
+        )}
+        {lost.length > 0 && (
+          <div className="notice" role="status">
+            <span>
+              {lost.length === 1 ? "This session was" : `These ${lost.length} sessions were`} cut off:{" "}
+              {lost.map((desk) => desk.name ?? folderName(desk.cwd)).join(", ")}
+            </span>
+            <div className="buttons">
+              <button className="primary" onClick={() => settleLost(restoreSessions(...SIZE))}>Bring back</button>
+              <button title="They stay in the library" onClick={() => settleLost(forgetLostSessions())}>Not now</button>
+            </div>
+          </div>
+        )}
+      </div>
       <OfficeView
-        sessions={listed}
+        sessions={listed && sessions}
         colors={colors}
         selected={current?.session ?? null}
-        isStarting={!current && form !== null}
+        room={current || !page ? null : page.name === "library" ? "library" : "entrance"}
         onOpen={select}
-        onNew={openForm}
+        onNew={(folder) => openPage({ name: "new", folder })}
+        onLibrary={() => openPage({ name: "library" })}
         onClose={() => select(null)}
       />
-      {isOpen && (
-        <main className="panel">
-          {outdated ? (
-            <OldSessions onContinue={moveOldSessions} />
-          ) : current ? (
-            <>
-              <header>
-                <div>
-                  <h1>{sessionName(current)}</h1>
-                  <p>
-                    {current.agent && `${agentNames[current.agent]} in `}
-                    {folderName(current.cwd)}. {stateLabel(current.status)}
-                    {current.status.since > 0 && `, ${duration(current.status.since, now)}`}
-                  </p>
-                  {current.status.prompt && <p title={current.status.prompt}>You asked: {current.status.prompt}</p>}
-                  {current.status.detail && <p title={current.status.detail}>
-                      {current.status.activity === "working" && "Now: "}
-                      {current.status.detail}
-                    </p>}
-                  <Helpers helpers={current.status.helpers} />
-                </div>
-                <div className="buttons">
-                  <button onClick={() => stopSession(current.session).catch((error) => setNotice(String(error)))}>
-                    Stop session
-                  </button>
-                  <button className="size" onClick={toggleWide}>
-                    {isWide ? "Show office" : "Hide office"}
-                  </button>
-                  <button onClick={() => select(null)}>Close</button>
-                </div>
-              </header>
-              {request && (
-                <RequestCard
-                  key={`${current.session}/${request.id}`}
-                  request={request}
-                  waiting={current.status.requests.length - 1}
-                  onAnswer={(choice) => answer(current.session, request.id, choice)}
-                />
-              )}
-              <TerminalView key={current.session} session={current.session} onError={setNotice} />
-            </>
-          ) : (
-            form && (
-              <NewSession
-                key={form.folder}
-                sessions={sessions}
-                startIn={form.folder}
-                onStart={start}
-                onClose={() => setForm(null)}
-              />
-            )
-          )}
-        </main>
-      )}
+      {isOpen && <div className="panels">{panels()}</div>}
       <SessionBar
         sessions={sessions}
         colors={colors}
-        selected={current?.session ?? null}
+        selected={[current, secondSession].flatMap((session) => session?.session ?? [])}
         now={now}
         onSelect={select}
-        onNew={() => openForm(null)}
+        onNew={() => openPage({ name: "new", folder: null })}
+        onLibrary={() => openPage({ name: "library" })}
       />
     </div>
+  );
+}
+
+interface ChooserProps {
+  sessions: Session[];
+  onChoose: (session: string) => void;
+  onClose: () => void;
+}
+
+/** Picks the session for the second half. */
+function Chooser({ sessions, onChoose, onClose }: ChooserProps) {
+  return (
+    <main className="panel">
+      <section className="form library">
+        <div className="title">
+          <h1>Show beside it</h1>
+          <button onClick={onClose}>Close</button>
+        </div>
+        <ul>
+          {sessions.map((session) => (
+            <li key={session.session}>
+              <button className="chat" onClick={() => onChoose(session.session)}>
+                <strong>{sessionName(session)}</strong>
+                <small>{folderName(session.cwd)}. {stateLabel(session.status)}</small>
+              </button>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </main>
   );
 }
 

@@ -9,6 +9,7 @@ interface Props {
   /** The studio's folder, when one of its desks was clicked. */
   startIn: string | null;
   onStart: (agent: Agent, cwd: string, task: string) => Promise<void>;
+  onLibrary: () => void;
   onClose: () => void;
 }
 
@@ -16,7 +17,7 @@ const LAST_FOLDER = "last-folder";
 const LAST_AGENT = "last-agent";
 const agents = Object.keys(agentNames) as Agent[];
 
-export function NewSession({ sessions, startIn, onStart, onClose }: Props) {
+export function NewSession({ sessions, startIn, onStart, onLibrary, onClose }: Props) {
   const [agent, setAgent] = useState<Agent>(
     () => agents.find((name) => name === localStorage.getItem(LAST_AGENT)) ?? "claude",
   );
@@ -79,6 +80,9 @@ export function NewSession({ sessions, startIn, onStart, onClose }: Props) {
       <textarea id="task" value={task} onChange={(event) => setTask(event.target.value)} rows={4} />
       <button className="primary" disabled={!folder || starting}>
         {starting ? "Starting" : "Start session"}
+      </button>
+      <button type="button" onClick={onLibrary}>
+        Continue an older chat
       </button>
     </form>
   );

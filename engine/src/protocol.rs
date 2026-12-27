@@ -7,7 +7,7 @@ use std::io::{self, Read, Write};
 
 use serde::{Deserialize, Serialize};
 
-pub const VERSION: u32 = 4;
+pub const VERSION: u32 = 5;
 const MAX_FRAME: usize = 8 * 1024 * 1024;
 
 const JSON: u8 = 0;
@@ -60,6 +60,22 @@ pub enum Command {
         request: u64,
         answer: Answer,
     },
+    /// Lists desks whose sessions were cut off, such as by a restart of the Mac.
+    Lost,
+    /// Stops offering these to be brought back.
+    Forget {
+        sessions: Vec<SessionId>,
+    },
+}
+
+/// What it takes to continue a session later.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Desk {
+    pub session: SessionId,
+    pub agent: Agent,
+    pub chat: String,
+    pub cwd: String,
+    pub name: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -70,6 +86,9 @@ pub struct StartOptions {
     pub argv: Vec<String>,
     /// Set for programs whose state the engine can follow.
     pub agent: Option<Agent>,
+    /// The chat this continues.
+    #[serde(default)]
+    pub chat: Option<String>,
     pub cols: u16,
     pub rows: u16,
 }
@@ -207,6 +226,10 @@ pub enum Message {
     Sessions {
         id: u64,
         sessions: Vec<SessionInfo>,
+    },
+    Lost {
+        id: u64,
+        desks: Vec<Desk>,
     },
     Error {
         id: u64,

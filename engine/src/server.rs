@@ -15,10 +15,11 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, anyhow, bail};
 
+use crate::desks::Desks;
 use crate::protocol::{
-    Agent, Answer, Call, Command, Frame, Message, SessionId, SessionInfo, StartOptions, Status, VERSION,
+    Agent, Answer, Call, Command, Desk, Frame, Message, SessionId, SessionInfo, StartOptions, Status, VERSION,
 };
-use crate::session::{Event as SessionEvent, Session, ViewerId};
+use crate::session::{Event as SessionEvent, Exit, Session, ViewerId};
 use crate::status::{Event, Tracker};
 use crate::{claude, codex, hooks, relay};
 
@@ -37,6 +38,8 @@ struct Engine {
     next_request: AtomicU64,
     hook_port: u16,
     folder: PathBuf,
+    /// Locked last.
+    desks: Desks,
     /// The one server behind all Codex sessions. Runs only while there are any.
     codex_server: Mutex<Option<(PathBuf, Session)>>,
     /// Codex servers that have not ended yet. One that is busy takes a while to stop.
@@ -46,6 +49,7 @@ struct Engine {
 
 struct Followed {
     agent: Agent,
+    cwd: String,
     /// Proves that an event comes from this session.
     token: String,
     /// The agent's own ID for its chat.
@@ -86,7 +90,12 @@ pub fn run(folder: &Path) -> Result<bool> {
                 engine.report(post);
             }
         });
-        Engine { hook_port: port.unwrap_or_default(), folder: folder.to_owned(), ..Engine::default() }
+        Engine {
+            hook_port: port.unwrap_or_default(),
+            folder: folder.to_owned(),
+            desks: Desks::open(folder),
+            ..Engine::default()
+        }
     });
     if engine.hook_port == 0 {
         bail!("could not listen for agent events");
@@ -199,6 +208,11 @@ impl Engine {
             Command::Resize { session, cols, rows } => self.session(&session)?.resize(cols, rows)?,
             Command::Stop { session } => self.session(&session)?.stop(),
             Command::Answer { session, request, answer } => self.answer(&session, request, answer)?,
+            Command::Lost => {
+                let sessions = self.sessions.lock().unwrap();
+                return Ok(Message::Lost { id, desks: self.desks.lost(|session| sessions.contains_key(session)) });
+            }
+            Command::Forget { sessions } => self.desks.forget(&sessions),
         }
         Ok(Message::Ok { id })
     }
@@ -214,7 +228,8 @@ impl Engine {
             // Codex server stops when no Codex session is listed.
             let started = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
             let tracker = Tracker::default();
-            let followed = Followed { agent, token: token.clone(), chat: None, started, tracker, relay: None };
+            let (cwd, chat) = (options.cwd.clone(), options.chat.clone());
+            let followed = Followed { agent, cwd, token: token.clone(), chat, started, tracker, relay: None };
             self.agents.lock().unwrap().insert(id.clone(), followed);
         }
         let result = self.launch(options, &token);
@@ -240,8 +255,9 @@ impl Engine {
         let (engine, session) = (self.clone(), id.clone());
         let started = Session::start(options, &extra, &env, move |event| match event {
             SessionEvent::Title(title) => engine.titled(&session, &title),
-            SessionEvent::Exited(code) => engine.ended(&session, code),
+            SessionEvent::Exited(exit) => engine.ended(&session, exit),
         })?;
+        self.remember(&id);
         sessions.insert(id, Arc::new(started));
         Ok(())
     }
@@ -300,6 +316,7 @@ impl Engine {
             cwd: std::env::var("HOME").unwrap_or_else(|_| "/".into()),
             argv: codex::server(&socket.to_string_lossy()),
             agent: None,
+            chat: None,
             cols: 80,
             rows: 24,
         };
@@ -394,6 +411,20 @@ impl Engine {
             && let Some(followed) = self.agents.lock().unwrap().get_mut(session)
         {
             followed.chat = Some(chat);
+        } else {
+            return;
+        }
+        self.remember(session);
+    }
+
+    /// Notes what it takes to bring this session back. Without a chat there is nothing to bring back.
+    fn remember(&self, session: &str) {
+        let agents = self.agents.lock().unwrap();
+        let Some(followed) = agents.get(session) else { return };
+        if let Some(chat) = followed.chat.clone() {
+            let name = followed.tracker.status().name.clone();
+            let (agent, cwd) = (followed.agent, followed.cwd.clone());
+            self.desks.keep(Desk { session: session.to_owned(), agent, chat, cwd, name });
         }
     }
 
@@ -421,13 +452,19 @@ impl Engine {
             // Sent under the lock, so windows see changes in the order they happened.
             let status: Status = followed.tracker.status().clone();
             self.tell(&Message::Status { session: session.to_owned(), status });
+            drop(agents);
+            self.remember(session);
         }
     }
 
-    fn ended(&self, session: &str, code: u32) {
+    fn ended(&self, session: &str, exit: Exit) {
         self.sessions.lock().unwrap().remove(session);
         self.forget(session);
-        self.tell(&Message::Exited { session: session.to_owned(), code });
+        // After it is no longer followed, so that a late event can't add it again.
+        if !exit.was_cut_off {
+            self.desks.forget(&[session.to_owned()]);
+        }
+        self.tell(&Message::Exited { session: session.to_owned(), code: exit.code });
         self.leave_if_unused();
     }
 

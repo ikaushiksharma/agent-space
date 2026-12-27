@@ -15,6 +15,8 @@ export interface Agent {
   state: AgentState;
   /** What each helper was asked to do. */
   helpers: string[];
+  /** It runs in Terminal and can only be watched. */
+  outside?: boolean;
 }
 
 interface Point {

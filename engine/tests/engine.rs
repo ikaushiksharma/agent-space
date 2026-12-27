@@ -90,6 +90,21 @@ impl Window {
         }
     }
 
+    fn lost(&mut self) -> Vec<String> {
+        match self.ask(Command::Lost) {
+            Message::Lost { desks, .. } => {
+                desks.into_iter().map(|desk| format!("{} {}", desk.session, desk.chat)).collect()
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// Continues a chat with a stand-in for the agent.
+    fn resume(&mut self, session: &str, script: &str) {
+        let chat = Some(format!("chat-{session}"));
+        self.ok(Command::Start(StartOptions { agent: Some(Agent::Claude), chat, ..options(session, script) }));
+    }
+
     fn start(&mut self, session: &str, script: &str) {
         self.ok(Command::Start(options(session, script)));
     }
@@ -134,6 +149,7 @@ fn options(session: &str, script: &str) -> StartOptions {
         cwd: "/".into(),
         argv: vec!["/bin/sh".into(), "-c".into(), script.into()],
         agent: None,
+        chat: None,
         cols: 80,
         rows: 24,
     }
@@ -344,6 +360,38 @@ fn mistakes_are_reported() {
     let mut lost = options("b", ECHO);
     lost.cwd = "/does/not/exist".into();
     assert!(matches!(window.ask(Command::Start(lost)), Message::Error { .. }));
+}
+
+#[test]
+fn sessions_that_were_cut_off_can_be_brought_back() {
+    let mut engine = Engine::start("lost");
+    let mut window = engine.connect();
+    for session in ["stopped", "left", "shutdown", "crash"] {
+        window.resume(session, ECHO);
+    }
+    let pid = |window: &mut Window, session: &str| {
+        window.list().into_iter().find(|it| it.session == session).unwrap().pid.unwrap().to_string()
+    };
+    assert_eq!(window.lost(), [""; 0], "running sessions are not lost");
+    window.ok(Command::Stop { session: "stopped".into() });
+    window.exit_code();
+    window.ok(Command::Attach { session: "left".into() });
+    window.input("left", "\x04");
+    assert_eq!(window.exit_code(), 0);
+    let shutdown = pid(&mut window, "shutdown");
+    Process::new("kill").args(["-TERM", &shutdown]).status().unwrap();
+    window.exit_code();
+    assert_eq!(window.lost(), ["shutdown chat-shutdown"]);
+
+    engine.process.kill().unwrap();
+    engine.process.wait().unwrap();
+    engine.process = spawn(&engine.folder);
+    let mut window = engine.connect();
+    assert_eq!(window.lost(), ["shutdown chat-shutdown", "crash chat-crash"]);
+    window.resume("crash", ECHO);
+    assert_eq!(window.lost(), ["shutdown chat-shutdown"]);
+    window.ok(Command::Forget { sessions: vec!["shutdown".into()] });
+    assert_eq!(window.lost(), [""; 0]);
 }
 
 #[test]

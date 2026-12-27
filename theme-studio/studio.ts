@@ -1,7 +1,7 @@
 // Turns the models into the theme's images. Runs in a browser, only when the theme changes.
 import * as THREE from "three";
 
-import { camera as toCamera, outside, PITCH, projectColors, rooms, SCALE, studio, view } from "./layout";
+import { camera as toCamera, garden, ground, outside, PITCH, projectColors, rooms, SCALE, studio, view } from "./layout";
 import * as models from "./models";
 
 const SIZE = 1024;
@@ -31,8 +31,8 @@ scene.add(sun);
 
 /** Every image is made once for each. The night's file names start with `night-`. */
 const lights = [
-  { prefix: "", sky: "#fff8ec", ground: "#b9a58c", ambient: 1.75, sun: "#fff0d6", direct: 2.1, people: 1 },
-  { prefix: "night-", sky: "#c3c4ee", ground: "#5b5378", ambient: 0.72, sun: "#dcd2f0", direct: 0.62, people: 1.7 },
+  { prefix: "", sky: "#fff8ec", ground: "#b9a58c", ambient: 1.75, sun: "#fff0d6", direct: 2.1, people: 1, grass: ["#b9cb97", "#b1c48f", "#a3b883", "#f3ead2"] },
+  { prefix: "night-", sky: "#c3c4ee", ground: "#5b5378", ambient: 0.72, sun: "#dcd2f0", direct: 0.62, people: 1.7, grass: ["#26343a", "#233036", "#2f4144", "#51606a"] },
 ];
 
 function light({ prefix, ...now }: (typeof lights)[number]) {
@@ -199,7 +199,33 @@ const moved = (object: THREE.Object3D, x: number) => {
   return object;
 };
 
-async function render({ prefix, people: brightness }: (typeof lights)[number]) {
+/**
+ * A piece of lawn that repeats without a seam: mown stripes along the corridor, and a few tufts and
+ * flowers. One stripe is as high as one studio goes down, and an even number of them has to fit.
+ */
+function lawn([light, dark, tuft, flower]: string[]) {
+  const [width, height] = [view.x[0]! * PITCH * 4, view.x[1]! * PITCH * 6].map(Math.round) as [number, number];
+  const { made, context } = canvas(width, height);
+  const drop = height / 6;
+  for (let x = 0; x < width; x++) {
+    const slope = (x * drop * 4) / width;
+    for (let y = 0; y < height; y++) {
+      const stripe = Math.floor((((y - slope) % (drop * 2)) + drop * 2) / drop) % 2;
+      context.fillStyle = (stripe ? dark : light)!;
+      context.fillRect(x, y, 1, 1);
+    }
+  }
+  // Spread by the golden ratio, so they look random but never crowd.
+  for (let index = 0; index < 26; index++) {
+    const [x, y] = [(index * 0.618034 * width) % width, ((index + 0.5) / 26) * height].map(Math.floor) as [number, number];
+    context.fillStyle = (index % 5 ? tuft : flower)!;
+    if (index % 5) for (const [dx, dy] of [[0, 0], [1, -1], [3, -1], [2, 0]] as const) context.fillRect(x + dx, y + dy, 1, 1);
+    else context.fillRect(x, y, 2, 2);
+  }
+  return made;
+}
+
+async function render({ prefix, people: brightness, grass }: (typeof lights)[number]) {
   const sprites: Sprite[] = [];
   const save = (name: string, object: THREE.Object3D, around?: Around) => sprites.push(crop(name, shoot(object, around)));
 
@@ -226,8 +252,10 @@ async function render({ prefix, people: brightness }: (typeof lights)[number]) {
   save("entrance", south.entrance(), { shadowsOf: [loose["door-frame"]()] });
   for (const [name, build] of Object.entries(loose)) save(name, build());
 
+  for (const [name, build] of Object.entries(models.plants)) save(name, build());
+
   const office = pack(sprites);
-  const files: Record<string, HTMLCanvasElement> = { "office.png": office.made };
+  const files: Record<string, HTMLCanvasElement> = { "office.png": office.made, "lawn.png": lawn(grass) };
   let frames: Record<string, number[]> = {};
   // People have to stand out from a dark room.
   sky.intensity *= brightness;
@@ -247,6 +275,8 @@ async function render({ prefix, people: brightness }: (typeof lights)[number]) {
     studio,
     rooms,
     outside,
+    ground,
+    garden,
     // Agents walk between these, so they are drawn in order of distance.
     loose: [
       { sprite: "kitchen-table", room: "kitchen", x: 4.5, z: 7.4 },

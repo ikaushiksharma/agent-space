@@ -1,6 +1,8 @@
+mod chats;
 mod commands;
 mod engine;
 mod notify;
+mod terminals;
 
 use tauri::{Emitter, Manager, RunEvent, WindowEvent};
 
@@ -20,6 +22,7 @@ fn main() {
             };
             app.manage(engine::Engine::new(program, folder, Box::new(emit)));
             notify::start(app.handle());
+            terminals::watch(app.handle().clone());
             Ok(())
         })
         .on_window_event(|window, event| {
@@ -39,6 +42,13 @@ fn main() {
             commands::resize_session,
             commands::stop_session,
             commands::answer_request,
+            commands::list_chats,
+            commands::open_chat,
+            commands::list_terminals,
+            commands::move_terminal,
+            commands::lost_sessions,
+            commands::restore_sessions,
+            commands::forget_lost_sessions,
         ])
         .build(tauri::generate_context!())
         .expect("the app could not start");

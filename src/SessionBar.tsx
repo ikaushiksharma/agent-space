@@ -7,25 +7,28 @@ import { agentNames, duration, folderName, helperCount, needsYou, sessionName, s
 interface Props {
   sessions: Session[];
   colors: ReadonlyMap<string, number>;
-  selected: string | null;
+  /** The open ones. Two while they are side by side. */
+  selected: string[];
   now: number;
   onSelect: (session: string) => void;
   onNew: () => void;
+  onLibrary: () => void;
 }
 
-export function SessionBar({ sessions, colors, selected, now, onSelect, onNew }: Props) {
+export function SessionBar({ sessions, colors, selected, now, onSelect, onNew, onLibrary }: Props) {
   const list = useRef<HTMLUListElement>(null);
   const waiting = sessions.filter((session) => needsYou(session.status));
   // The one after the open session, so that clicking again goes on to the next.
-  const next = waiting[(waiting.findIndex((session) => session.session === selected) + 1) % waiting.length];
+  const next = waiting[(waiting.findIndex((session) => selected.includes(session.session)) + 1) % waiting.length];
 
   useEffect(() => {
     list.current?.querySelector(".selected")?.scrollIntoView({ block: "nearest", inline: "nearest" });
-  }, [selected]);
+  }, [selected.join()]);
 
   return (
     <nav className="bar" aria-label="Sessions">
       <button onClick={onNew}>New session</button>
+      <button onClick={onLibrary}>Library</button>
       {next && (
         <button className="waiting" onClick={() => onSelect(next.session)}>
           {waiting.length === 1 ? "1 needs you" : `${waiting.length} need you`}
@@ -35,7 +38,7 @@ export function SessionBar({ sessions, colors, selected, now, onSelect, onNew }:
       <ul ref={list}>
         {sessions.map((session, index) => {
           const { status, cwd, agent } = session;
-          const className = `${session.session === selected ? "selected" : ""} ${needsYou(status) ? "needs-you" : ""}`;
+          const className = `${selected.includes(session.session) ? "selected" : ""} ${needsYou(status) ? "needs-you" : ""}`;
           const time = status.since > 0 ? `, ${duration(status.since, now)}` : "";
           // No room for both, and the open session shows the time.
           const helpers = !needsYou(status) && status.helpers.length > 0 && `, ${helperCount(status.helpers.length)}`;
@@ -44,10 +47,10 @@ export function SessionBar({ sessions, colors, selected, now, onSelect, onNew }:
               <button
                 className={className}
                 onClick={() => onSelect(session.session)}
-                title={`${agent ? `${agentNames[agent]} in ` : ""}${folderName(cwd)}`}
+                title={`${agent ? `${agentNames[agent]} in ` : ""}${folderName(cwd)}${session.outside ? ", running in Terminal" : ""}`}
               >
                 <i style={{ background: theme.colors[colors.get(cwd) ?? 0] }} />
-                <strong>{sessionName(session)}</strong>
+                <strong>{session.outside && ">_ "}{sessionName(session)}</strong>
                 <kbd>{index < 9 && `⌘${index + 1}`}</kbd>
                 <small>{stateLabel(status) + (helpers || time)}</small>
               </button>

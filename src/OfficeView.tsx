@@ -4,7 +4,7 @@ import { type Appearance, appearances, applyAppearance, savedAppearance } from "
 import type { Session } from "./engine";
 import { Peek } from "./Peek";
 import type { Agent } from "./scene/office";
-import { Scene, type Target } from "./scene/scene";
+import { type RoomInUse, Scene, type Target } from "./scene/scene";
 import { needsYou, sessionName } from "./status";
 
 interface Props {
@@ -13,11 +13,11 @@ interface Props {
   /** Each project's colour in the theme. */
   colors: ReadonlyMap<string, number>;
   selected: string | null;
-  /** The form for a new session is open. */
-  isStarting: boolean;
+  room: RoomInUse;
   onOpen: (session: string) => void;
   /** An empty desk was clicked. A studio in use tells its folder. */
   onNew: (folder: string | null) => void;
+  onLibrary: () => void;
   onClose: () => void;
 }
 
@@ -37,9 +37,10 @@ const agentOf = (session: Session, colors: Props["colors"]): Agent => ({
   name: sessionName(session),
   state: needsYou(session.status) ? "needs-you" : session.status.activity,
   helpers: session.status.helpers.map((helper) => helper.name),
+  outside: session.outside,
 });
 
-export function OfficeView({ sessions, colors, selected, isStarting, ...actions }: Props) {
+export function OfficeView({ sessions, colors, selected, room, ...actions }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const names = useRef<HTMLDivElement>(null);
   const scene = useRef<Scene>(null);
@@ -58,7 +59,8 @@ export function OfficeView({ sessions, colors, selected, isStarting, ...actions 
         setHovered((over = null));
         if (!target) latest.current.onClose();
         else if ("agent" in target) latest.current.onOpen(target.agent);
-        else latest.current.onNew(target.desk.project);
+        else if ("desk" in target) latest.current.onNew(target.desk.project);
+        else latest.current.onLibrary();
       },
       onHover: (id, { x, y }) => {
         if (id === over) return;
@@ -77,8 +79,8 @@ export function OfficeView({ sessions, colors, selected, isStarting, ...actions 
 
   useEffect(() => {
     // The first list is in place at once, so an empty one must not come before it.
-    if (sessions) scene.current?.update(sessions.map((session) => agentOf(session, colors)), selected, isStarting);
-  }, [sessions, colors, selected, isStarting]);
+    if (sessions) scene.current?.update(sessions.map((session) => agentOf(session, colors)), selected, room);
+  }, [sessions, colors, selected, room]);
 
   function changeAppearance() {
     const next = appearances[(appearances.indexOf(appearance) + 1) % appearances.length]!;

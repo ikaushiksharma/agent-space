@@ -27,6 +27,7 @@ dependencies = [
  "agent-engine",
  "anyhow",
  "block2",
+ "libc",
  "objc2",
  "objc2-foundation",
  "objc2-user-notifications",

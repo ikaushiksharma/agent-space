@@ -1,4 +1,5 @@
 // Draws the office at its own small size. The window enlarges it, so this stays cheap.
+import { night } from "../appearance";
 import { type Office, type Person } from "./office";
 import { image, type Pose, theme } from "./theme";
 
@@ -37,6 +38,8 @@ export function bounds(office: Office) {
 }
 
 const MAX_ROBOTS = 4;
+/** Half as wide as the shadow under each thing in the garden. The rest are small. */
+const gardenShadows: Record<string, number> = { tree: 14, "tree-small": 10, bush: 9, bench: 13, lamp: 4 };
 
 /** Helpers stand beside their agent's desk, two by two. */
 export function robotPlaces({ agent, studio, desk, leaving }: Person) {
@@ -62,10 +65,9 @@ export class Painter {
 
   /** `tick` counts tenths of a second and only moves arms, legs and screens. */
   draw(office: Office, origin: Point, tick: number) {
-    const { context } = this;
     this.origin = origin;
     this.tick = tick;
-    context.clearRect(0, 0, context.canvas.width, context.canvas.height);
+    this.garden(office);
 
     // From far to near. Everyone is drawn with the room they are in, so walls hide them correctly.
     const people = [...office.people.values()];
@@ -101,6 +103,74 @@ export class Painter {
         ...loose.map(({ sprite, x, z }) => ({ x, z, draw: () => this.sprite(sprite as SpriteName) })),
         ...people.filter(isHere).map(this.person),
       ]);
+    }
+  }
+
+  /** The lawn, the building's shadow, and everything that stands around it. */
+  private garden(office: Office) {
+    const { context, origin } = this;
+    const { width, height } = context.canvas;
+    const lawn = image("lawn", this.onImage);
+    context.clearRect(0, 0, width, height);
+    if (!lawn) return;
+    if (this.lawn?.image !== lawn) this.lawn = { image: lawn, pattern: context.createPattern(lawn, "repeat")! };
+    context.save();
+    context.translate(origin.x, origin.y);
+    context.fillStyle = this.lawn.pattern;
+    context.fillRect(-origin.x, -origin.y, width, height);
+    this.shadow(office);
+    context.restore();
+
+    const { path, every, fixed, end } = theme.garden;
+    for (let step = 0; step < path.count; step++) this.sprite("stone", path.x, path.from + step * path.step, theme.ground);
+    const last = office.studios.length * theme.pitch;
+    const things = [
+      ...office.studios.flatMap((_, index) => every.map((thing) => ({ ...thing, x: thing.x + index * theme.pitch }))),
+      ...fixed.filter((thing) => thing.z > 12 || thing.x < 0 || thing.x > last),
+      ...end.map((thing) => ({ ...thing, x: thing.x + last })),
+    ];
+    // All of it is beside the building, so nothing here can hide a room.
+    this.sorted(
+      things.map(({ sprite, x, z }) => ({
+        x,
+        z,
+        draw: () => {
+          const foot = project(x, z, theme.ground);
+          const [size, isLamp] = [gardenShadows[sprite] ?? 6, sprite === "lamp"];
+          if (isLamp && night.matches) {
+            for (const reach of [26, 17]) this.oval(foot, reach, "rgb(255 214 130 / 0.1)");
+          }
+          this.oval({ x: foot.x + size / 2, y: foot.y }, size, "rgb(30 40 45 / 0.2)");
+          this.sprite(sprite as SpriteName, x, z, theme.ground);
+        },
+      })),
+    );
+  }
+
+  private lawn?: { image: HTMLImageElement; pattern: CanvasPattern };
+
+  /** The building's shadow falls to the right. */
+  private shadow(office: Office) {
+    const { context } = this;
+    const [east, south] = [office.studios.length * theme.pitch + 0.6, Math.max(...Object.values(theme.rooms).map((room) => room.x[1]!)) + 0.6];
+    const outline = [[0, 11.6], [south, 11.6], [south + 1.6, 10], [south + 1.6, 2.6], [east, 2.6], [east + 1.6, 1], [east + 1.6, -12.9], [0, -12.9]];
+    context.fillStyle = "rgb(30 40 45 / 0.22)";
+    context.beginPath();
+    for (const [x, z] of outline as [number, number][]) {
+      const at = project(x, z, theme.ground);
+      context.lineTo(Math.round(at.x), Math.round(at.y));
+    }
+    context.fill();
+  }
+
+  /** Drawn in rows, because a smooth edge would not match the pixels. */
+  private oval({ x, y }: Point, reach: number, color: string) {
+    const [left, top] = [Math.round(x) + this.origin.x, Math.round(y) + this.origin.y];
+    const tall = Math.round(reach * 0.5);
+    this.context.fillStyle = color;
+    for (let row = -tall; row <= tall; row++) {
+      const half = Math.round(reach * Math.sqrt(1 - (row / (tall + 0.5)) ** 2));
+      this.context.fillRect(left - half, top + row, half * 2, 1);
     }
   }
 
@@ -166,11 +236,11 @@ export class Painter {
     if (state) this.sprite(`screen-${desk}-${state}` as SpriteName, x);
   }
 
-  private sprite(name: SpriteName, x = 0) {
+  private sprite(name: SpriteName, x = 0, z = 0, height = 0) {
     const picture = image("office", this.onImage);
     if (!picture) return;
     const [left, top, w, h, dx, dy] = theme.sprites[name] as [number, number, number, number, number, number];
-    const at = project(x, 0);
+    const at = project(x, z, height);
     // One studio is a whole number of pixels, so rounding never opens a seam.
     const [toX, toY] = [Math.round(at.x) + dx + this.origin.x, Math.round(at.y) + dy + this.origin.y];
     this.context.drawImage(picture, left, top, w, h, toX, toY, w, h);
