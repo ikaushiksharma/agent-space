@@ -23,10 +23,12 @@ button.primary { color: var(--paper); background: var(--ink); border-color: var(
 
 .app { display: grid; grid-template-columns: 200px minmax(0, 1fr); height: 100%; }
 nav { display: flex; flex-direction: column; gap: 6px; padding: 14px 12px; overflow-y: auto; }
-nav button { text-align: left; background: none; border-color: transparent; }
+nav button { position: relative; text-align: left; background: none; border-color: transparent; }
 nav button.selected { background: var(--paper); border-color: var(--line); }
 nav small { display: block; color: var(--soft); font-size: 12px; }
-nav .name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+nav kbd { position: absolute; top: 6px; right: 10px; color: var(--soft); font: 11px/1.6 -apple-system, system-ui, sans-serif; }
+nav button.needs-you kbd { color: #fff; }
+nav .name { display: block; padding-right: 26px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 nav button.needs-you, nav button.needs-you small { color: #fff; }
 nav button.needs-you { background: var(--need-fill); border-color: var(--need-fill); }
 nav button.needs-you.selected { outline: 2px solid var(--ink); outline-offset: 1px; }
@@ -49,4 +51,10 @@ main > header button { flex: none; }
 .new-session label { margin-top: 8px; font-weight: 600; }
 .new-session .row { display: flex; gap: 8px; }
 .new-session input, .new-session textarea { width: 100%; padding: 8px 10px; background: #fff; border: 1px solid var(--line); border-radius: 6px; resize: vertical; }
+.new-session fieldset { margin: 0; padding: 0; border: 0; }
+.new-session legend { padding: 0 0 8px; font-weight: 600; }
+.new-session .choice { display: flex; align-items: center; gap: 8px; margin: 0; padding: 7px 16px 7px 12px; font-weight: 400; background: var(--paper); border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+.new-session .choice:has(:checked) { border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
+.new-session .choice input { width: auto; margin: 0; accent-color: var(--ink); }
+.new-session .warning { margin: 0; padding: 8px 12px; background: #f4e4c6; border-radius: 6px; }
 .new-session .primary { justify-self: start; min-height: 38px; margin-top: 10px; padding-inline: 18px; }

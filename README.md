@@ -2,11 +2,11 @@
 
 A Mac app that shows your coding agents at work in a small pixel office, and lets you answer them from there.
 
-**Status:** early. The app runs real Claude Code sessions in a plain window, tells you when one needs you, and lets you allow or deny from there. Codex and the office come next. See the [requirements](docs/PRD.md) and the [implementation plan](docs/IMPLEMENTATION.md).
+**Status:** early. The app runs real Claude Code and Codex sessions in a plain window, tells you when one needs you, and lets you allow or deny from there. The office comes next. See the [requirements](docs/PRD.md) and the [implementation plan](docs/IMPLEMENTATION.md).
 
 ## Run it
 
-You need Node.js, Rust, Apple's command line tools, and [Claude Code](https://code.claude.com) installed and signed in.
+You need Node.js, Rust, Apple's command line tools, and Claude Code or Codex installed and signed in.
 
 ```sh
 npm install
@@ -18,7 +18,7 @@ npm run check    # types, formatting, lint and tests
 ## How it works
 
 ```
-window (React, xterm.js) ── Rust app ── private socket ── engine ── claude
+window (React, xterm.js) ── Rust app ── private socket ── engine ── claude, codex
 ```
 
 - **`engine/`** is a small background program that owns the terminals. Agents keep working when the window closes.

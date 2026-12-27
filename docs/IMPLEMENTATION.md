@@ -122,6 +122,21 @@ Checked with real sessions by `probes/raised_hands.py`. `probes/claude_signals.p
 - Allow and Deny wait a moment when a new request appears, so a double click can't approve the next one.
 - Characters that could hide part of a command are shown as codes.
 
+### How Codex is followed
+
+```
+codex terminal ── relay (one per session, in the engine) ── one Codex server
+```
+
+The relay passes everything on unchanged and reads along. Allow and Deny are sent on the terminal's own connection, and its prompt then closes by itself. `probes/codex_relay.py` shows the messages.
+
+- Codex says when a request was answered, in the app or in the terminal, so the hand comes down at once.
+- Allow is only offered when we can show exactly what it allows. Everything else is answered in the terminal.
+- `/new` and `/resume` in the terminal are followed.
+- The server starts with the first Codex session and stops with the last. It runs in a terminal of the engine, so it can't be left behind.
+- Tests use a stand-in for the model (`probes/fake_model.py`), so they run the real Codex program without using a plan.
+- Not tested with the real program yet: helpers, questions, file edits and network access. Their rules are covered by unit tests.
+
 ### Bringing a chat in
 
 1. The app lists recent Claude Code and Codex chats by project.
@@ -145,6 +160,8 @@ You get the conversation back, but not commands that were still running, or one-
 |---|---|---|
 | Quitting or restarting | Agents must not die with the window | The engine keeps them running. After a Mac restart, chats are resumed, but work in progress is lost |
 | Writing our own engine | Keeping terminals alive and redrawing them exactly is detailed work | Keep it small, use proven libraries for the terminal basics, and test it with real Claude and Codex screens in step 1 |
+| Several Codex sessions on one server | The server announces every chat to every terminal | Each terminal has its own relay, and its chat is taken from the reply to its own request |
+| Codex's working folder | A shared server would start every chat in its own folder | The folder is always given with `-C`, and tested |
 | Codex's server | If it stops, every Codex desk loses its connection | Restart it and rejoin the chats, which are saved on disk |
 | Updates can break things | Codex labels its server command experimental, and some Claude files are undocumented | Keep each agent's code in its adapter, run `probes/` against new versions, and fall back to a plain terminal if a check fails |
 | Memory | Claude Code sessions measured 259 and 333 MB. Codex measured 85 to 135 MB per terminal, plus about 230 MB once for its server | Start Codex only when needed. Offer to close desks that have been idle for long, since they can be resumed |
@@ -171,8 +188,10 @@ agent-space/
     server.rs    private socket, session list
     session.rs   one terminal
     status.rs    what an agent is doing, and its open requests
-    claude.rs    Claude adapter. codex.rs comes next
+    claude.rs    Claude adapter
     hooks.rs     receives Claude's events
+    codex.rs     Codex adapter
+    relay.rs     sits between a Codex terminal and its server
   src-tauri/src/
     engine.rs    connection to the engine
     notify.rs    alerts and clicks
@@ -204,6 +223,7 @@ Each step ends with something you can use, and with a check that must pass.
 ### Step 3: Codex and many sessions
 - The shared adapter interface, the Codex adapter, session bar, folder warning.
 - **Passes when** two Claude and two Codex sessions run together and behave the same in the app.
+- **Result, 28 December 2026:** passes with two Claude and three Codex sessions at once. The app uses 186 MB with one Claude session open, measured with `footprint`, which is what Activity Monitor shows.
 
 ### Step 4: the pixel office
 - Theme images made from the sketch, rooms, desks, walking, peek, session details, robots.

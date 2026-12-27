@@ -2,9 +2,12 @@
 import { Channel, invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 
+export type Agent = "claude" | "codex";
+
 export interface Session {
   session: string;
   cwd: string;
+  agent: Agent | null;
   pid: number | null;
   status: Status;
 }
@@ -44,8 +47,8 @@ export interface TerminalOutput {
 
 export const listSessions = () => invoke<Session[]>("list_sessions");
 
-export const startSession = (cwd: string, task: string, cols: number, rows: number) =>
-  invoke<string>("start_session", { cwd, task, cols, rows });
+export const startSession = (agent: Agent, cwd: string, task: string, cols: number, rows: number) =>
+  invoke<string>("start_session", { agent, cwd, task, cols, rows });
 
 /** The error when agents still run in the engine of an earlier version of the app. */
 export const OUTDATED_ENGINE = "outdated-engine";

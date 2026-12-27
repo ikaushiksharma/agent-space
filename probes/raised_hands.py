@@ -1,11 +1,18 @@
-"""Checks with real Claude sessions that the hand goes up and comes down, for each way of answering.
+"""Checks with real Claude and Codex sessions that the hand goes up and comes down, for each way of answering.
 
   raised_hands.py <engine program> <empty folder> <case>...
 
-Cases: allow deny yes no escape question helper helper-terminal interrupt
+Claude cases: allow deny yes no escape question helper helper-terminal interrupt
+Codex cases:  codex-allow codex-deny codex-yes codex-no codex-escape codex-interrupt codex-new
+              codex-resume
+The model behind Codex is a stand-in (see fake_model.py), so those use no plan. Claude uses a little of yours.
+
 It runs an engine of its own, so an open app is not touched. The cases run at the same time.
 """
 import json, os, socket, struct, subprocess, sys, tempfile, threading, time, uuid
+
+sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
+import fake_model
 
 program, base, cases = sys.argv[1], os.path.realpath(sys.argv[2]), sys.argv[3:]
 SLOW = "Use Bash to run exactly, in the foreground: sleep 8; touch probe.txt"
@@ -17,6 +24,8 @@ PROMPTS = {
     "helper": HELPER, "helper-terminal": HELPER,
 }
 KEYS = {"yes": [b"\r"], "no": [b"\x1b[A", b"\r"], "escape": [b"\x1b"], "question": [b"\r"], "interrupt": [b"\x1b"]}
+CODEX_PROMPTS = {"interrupt": "SLOW", "new": "one", "resume": "one"}
+CODEX_KEYS = {"yes": [b"y"], "no": [b"n"], "escape": [b"\x1b"]}
 
 
 class Window:
@@ -64,7 +73,73 @@ class Window:
             time.sleep(0.4)
 
 
+def check_codex(case, path):
+    folder, session = f"{base}/codex-{case}", str(uuid.uuid4())
+    made = folder + "/probe.txt"
+    if os.path.exists(made):
+        os.remove(made)
+    window = Window(path, session)
+    argv = ["codex", "-C", folder, "--", CODEX_PROMPTS.get(case, "RUN sleep 5; touch probe.txt")]
+    reply = window.ask("start", session=session, cwd=folder, argv=argv, agent="codex", cols=100, rows=36)
+    assert reply["type"] == "ok", reply
+    window.ask("attach", session=session)
+    hand = lambda: window.status.get("requests")
+    state = lambda: window.status.get("activity")
+    info = lambda: next(item for item in window.ask("list")["sessions"] if item["session"] == session)
+    try:
+        window.wait(lambda: window.status.get("prompt"), 20, "the prompt")
+        if case == "interrupt":
+            time.sleep(2)
+            assert state() == "working" and not hand(), window.status
+            window.press(session, [b"\x1b"])
+            window.wait(lambda: state() == "idle", 5, "idle after Esc")
+            return "went idle, hand never up"
+        if case == "new":
+            window.wait(lambda: state() == "finished", 10, "finished")
+            first = info()["chat"]
+            window.press(session, [b"/new", b"\r"])
+            window.wait(lambda: state() == "idle" and not window.status["prompt"], 5, "a fresh chat")
+            time.sleep(1)
+            window.press(session, [b"two", b"\r"])
+            window.wait(lambda: window.status["prompt"] == "two" and state() == "finished", 10, "the second answer")
+            assert info()["chat"] != first
+            return "followed the terminal to its new chat"
+        if case == "resume":
+            window.wait(lambda: state() == "finished", 10, "finished")
+            chat = info()["chat"]
+            window.ask("stop", session=session)
+            time.sleep(1.5)
+            argv = ["codex", "resume", chat, "-C", folder]
+            window.status = {}
+            window.ask("start", session=session, cwd=folder, argv=argv, agent="codex", cols=100, rows=36)
+            window.wait(lambda: state() == "idle", 15, "the old chat")
+            window.press(session, [b"two", b"\r"])
+            window.wait(lambda: window.status["prompt"] == "two" and state() == "finished", 10, "the second answer")
+            assert info()["chat"] == chat
+            return "the same chat went on after a restart"
+        window.wait(hand, 15, "the hand to go up")
+        request = hand()[0]
+        assert "sleep 5; touch probe.txt" in request["detail"], request
+        time.sleep(1.5)
+        began = time.time()
+        if case in CODEX_KEYS:
+            window.press(session, CODEX_KEYS[case])
+        else:
+            reply = window.ask("answer", session=session, request=request["id"], answer=case)
+            assert reply["type"] == "ok", reply
+        window.wait(lambda: not hand(), 5, "the hand to go down")
+        lowered, early = time.time() - began, not os.path.exists(made)
+        window.wait(lambda: state() == ("idle" if case in ("no", "escape") else "finished"), 15, "the end")
+        assert os.path.exists(made) == (case in ("allow", "yes")), f"file made: {os.path.exists(made)}"
+        return (f"hand down after {lowered:.1f} s, {'before the command ended' if early and os.path.exists(made) else 'nothing ran'}, "
+                f"now {state()}; showed {request['detail'][:60]!r}; name {window.status['name']!r}")
+    finally:
+        window.ask("stop", session=session)
+
+
 def check(case, path):
+    if case.startswith("codex-"):
+        return check_codex(case.removeprefix("codex-"), path)
     folder, session = f"{base}/{case}", str(uuid.uuid4())
     os.makedirs(folder, exist_ok=True)
     made = folder + "/probe.txt"
@@ -139,8 +214,12 @@ def run(case, path):
         print(f"FAIL {case}: {type(error).__name__} {error}", flush=True)
 
 
-with tempfile.TemporaryDirectory(prefix="as-") as folder:
-    engine = subprocess.Popen([program, folder])
+with tempfile.TemporaryDirectory(prefix="as probe ") as folder:
+    os.mkdir(folder + "/codex-home")
+    for case in cases:
+        os.makedirs(f"{base}/{case}", exist_ok=True)
+    fake_model.start(folder + "/codex-home", *(f"{base}/{case}" for case in cases))
+    engine = subprocess.Popen([program, folder], env=os.environ | {"CODEX_HOME": folder + "/codex-home"})
     try:
         while not os.path.exists(folder + "/engine.sock"):
             time.sleep(0.05)
@@ -148,7 +227,12 @@ with tempfile.TemporaryDirectory(prefix="as-") as folder:
         threads = [threading.Thread(target=run, args=(case, folder + "/engine.sock")) for case in cases]
         [thread.start() for thread in threads]
         [thread.join() for thread in threads]
-        time.sleep(1)
+        end = time.time() + 7
+        while (left := subprocess.run(["pgrep", "-f", folder + "/codex.sock"], capture_output=True, text=True).stdout.split()) and time.time() < end:
+            time.sleep(0.3)
+        relays = [name for name in os.listdir(folder) if name.startswith("relay")]
+        print("left behind:", left, relays)
+        failed = failed or bool(left or relays)
     finally:
         engine.kill()
 sys.exit(failed)

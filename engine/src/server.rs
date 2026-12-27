@@ -6,11 +6,12 @@ use std::io::{BufReader, Read};
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, Weak};
 use std::thread;
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, anyhow, bail};
 
@@ -19,10 +20,11 @@ use crate::protocol::{
 };
 use crate::session::{Event as SessionEvent, Session, ViewerId};
 use crate::status::{Event, Tracker};
-use crate::{claude, hooks};
+use crate::{claude, codex, hooks, relay};
 
 /// Frames a window may fall behind before it has to attach again.
 const VIEWER_QUEUE: usize = 1024;
+const CODEX_START: Duration = Duration::from_secs(15);
 
 #[derive(Default)]
 struct Engine {
@@ -33,11 +35,32 @@ struct Engine {
     agents: Mutex<HashMap<SessionId, Followed>>,
     next_request: AtomicU64,
     hook_port: u16,
+    folder: PathBuf,
+    /// The one server behind all Codex sessions. Runs only while there are any.
+    codex_server: Mutex<Option<Session>>,
+    next_relay: AtomicU64,
 }
 
 struct Followed {
+    agent: Agent,
+    /// Proves that an event comes from this session.
     token: String,
+    /// The agent's own ID for its chat.
+    chat: Option<String>,
+    started: u64,
     tracker: Tracker,
+    /// The socket of this session's relay, for Codex.
+    relay: Option<PathBuf>,
+}
+
+/// One Codex terminal's connection to the shared server.
+struct CodexLink {
+    engine: Weak<Engine>,
+    session: SessionId,
+    conversation: codex::Conversation,
+    injector: relay::Injector,
+    /// Codex's IDs for open requests, and ours.
+    asked: Vec<(serde_json::Value, u64)>,
 }
 
 /// Serves until the process ends. Returns `Ok(false)` if another engine already owns this folder.
@@ -59,7 +82,7 @@ pub fn run(folder: &Path) -> Result<bool> {
                 engine.report(post);
             }
         });
-        Engine { hook_port: port.unwrap_or_default(), ..Engine::default() }
+        Engine { hook_port: port.unwrap_or_default(), folder: folder.to_owned(), ..Engine::default() }
     });
     if engine.hook_port == 0 {
         bail!("could not listen for agent events");
@@ -152,38 +175,119 @@ impl Engine {
     }
 
     fn start(self: &Arc<Self>, options: StartOptions) -> Result<()> {
-        // Held until the session is listed, so a program that ends at once is still removed after.
-        let mut sessions = self.sessions.lock().unwrap();
-        if sessions.contains_key(&options.session) {
+        let id = options.session.clone();
+        if self.sessions.lock().unwrap().contains_key(&id) {
             bail!("this session is already running");
         }
-        let id = options.session.clone();
-        let mut token = String::new();
-        let mut extra = Vec::new();
+        let token = secret()?;
         if let Some(agent) = options.agent {
-            token = secret()?;
-            extra = match agent {
-                Agent::Claude => claude::arguments(self.hook_port),
-            };
-            // Listed first, because its events can arrive before `start` returns.
-            let followed = Followed { token: token.clone(), tracker: Tracker::default() };
+            // Listed first, because its events can arrive before it is seen to run, and because the
+            // Codex server stops when no Codex session is listed.
+            let started = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_millis() as u64;
+            let tracker = Tracker::default();
+            let followed = Followed { agent, token: token.clone(), chat: None, started, tracker, relay: None };
             self.agents.lock().unwrap().insert(id.clone(), followed);
         }
-        let env = [(claude::TOKEN, token.as_str())];
-        let env = if token.is_empty() { &[][..] } else { &env[..] };
+        let result = self.launch(options, &token);
+        if result.is_err() {
+            self.forget(&id);
+        }
+        result
+    }
+
+    fn launch(self: &Arc<Self>, options: StartOptions, token: &str) -> Result<()> {
+        let id = options.session.clone();
+        let mut env = Vec::new();
+        let extra = match options.agent {
+            Some(Agent::Claude) => {
+                env.push((claude::TOKEN, token));
+                claude::arguments(self.hook_port)
+            }
+            Some(Agent::Codex) => codex::arguments(&self.codex_relay(&id)?),
+            None => Vec::new(),
+        };
+        // Held until the session is listed, so a program that ends at once is still removed after.
+        let mut sessions = self.sessions.lock().unwrap();
         let (engine, session) = (self.clone(), id.clone());
-        let started = Session::start(options, &extra, env, move |event| match event {
+        let started = Session::start(options, &extra, &env, move |event| match event {
             SessionEvent::Title(title) => engine.titled(&session, &title),
             SessionEvent::Exited(code) => engine.ended(&session, code),
-        });
-        match started {
-            Ok(session) => sessions.insert(id, Arc::new(session)),
-            Err(error) => {
-                self.agents.lock().unwrap().remove(&id);
-                return Err(error);
-            }
-        };
+        })?;
+        sessions.insert(id, Arc::new(started));
         Ok(())
+    }
+
+    /// Stops following a session, and stops the Codex server after its last one.
+    fn forget(&self, session: &str) {
+        let mut agents = self.agents.lock().unwrap();
+        let Some(followed) = agents.remove(session) else { return };
+        let last = !agents.values().any(|other| other.agent == followed.agent);
+        drop(agents);
+        if let Some(relay) = followed.relay {
+            // The relay waits for a connection. This last one lets it notice that it is over.
+            let _ = UnixStream::connect(&relay);
+            let _ = fs::remove_file(&relay);
+        }
+        if followed.agent == Agent::Codex
+            && last
+            && let Some(server) = self.codex_server.lock().unwrap().take()
+        {
+            server.stop();
+        }
+    }
+
+    /// Opens a private way to the Codex server for one terminal, and returns its socket.
+    fn codex_relay(self: &Arc<Self>, session: &str) -> Result<String> {
+        let server = self.codex_server()?;
+        // Socket paths have to be short, so this can't be named after the session.
+        let number = self.next_relay.fetch_add(1, Ordering::Relaxed);
+        let socket = self.folder.join(format!("relay-{number}.sock"));
+        let _ = fs::remove_file(&socket);
+        if let Some(followed) = self.agents.lock().unwrap().get_mut(session) {
+            followed.relay = Some(socket.clone());
+        }
+        let (engine, session) = (Arc::downgrade(self), session.to_owned());
+        relay::listen(&socket, server, move |injector| {
+            engine.upgrade()?.agents.lock().unwrap().contains_key(&session).then(|| CodexLink {
+                engine: engine.clone(),
+                session: session.clone(),
+                conversation: codex::Conversation::default(),
+                injector,
+                asked: Vec::new(),
+            })
+        })
+        .context("could not open a socket for Codex")?;
+        Ok(socket.to_string_lossy().into_owned())
+    }
+
+    /// Starts the Codex server unless it is running, and returns its socket.
+    fn codex_server(&self) -> Result<PathBuf> {
+        let socket = self.folder.join("codex.sock");
+        let mut server = self.codex_server.lock().unwrap();
+        if server.is_some() && UnixStream::connect(&socket).is_ok() {
+            return Ok(socket);
+        }
+        let _ = fs::remove_file(&socket);
+        let options = StartOptions {
+            session: "codex-server".into(),
+            cwd: std::env::var("HOME").unwrap_or_else(|_| "/".into()),
+            argv: codex::server(&socket.to_string_lossy()),
+            agent: None,
+            cols: 80,
+            rows: 24,
+        };
+        // In a terminal of its own, so it can never outlive the engine.
+        let started = server.insert(Session::start(options, &[], &[], |_| {})?);
+        let deadline = Instant::now() + CODEX_START;
+        while UnixStream::connect(&socket).is_err() {
+            if Instant::now() > deadline || started.has_ended() {
+                started.stop();
+                *server = None;
+                bail!("Codex could not be started. Check that `codex` works in Terminal.");
+            }
+            thread::sleep(Duration::from_millis(30));
+        }
+        Ok(socket)
     }
 
     fn list(&self) -> Vec<SessionInfo> {
@@ -191,18 +295,20 @@ impl Engine {
         let agents = self.agents.lock().unwrap();
         let mut list: Vec<_> = sessions
             .values()
-            .map(|session| SessionInfo {
-                session: session.options.session.clone(),
-                cwd: session.options.cwd.clone(),
-                agent: session.options.agent,
-                pid: session.pid,
-                status: agents
-                    .get(&session.options.session)
-                    .map(|followed| followed.tracker.status().clone())
-                    .unwrap_or_default(),
+            .map(|session| {
+                let followed = agents.get(&session.options.session);
+                SessionInfo {
+                    session: session.options.session.clone(),
+                    cwd: session.options.cwd.clone(),
+                    agent: session.options.agent,
+                    pid: session.pid,
+                    chat: followed.and_then(|followed| followed.chat.clone()),
+                    started: followed.map_or(0, |followed| followed.started),
+                    status: followed.map(|followed| followed.tracker.status().clone()).unwrap_or_default(),
+                }
             })
             .collect();
-        list.sort_by(|a, b| a.session.cmp(&b.session));
+        list.sort_by(|a, b| (a.started, &a.session).cmp(&(b.started, &b.session)));
         list
     }
 
@@ -213,7 +319,9 @@ impl Engine {
             agents.iter().find(|(_, followed)| followed.token == post.token).map(|(session, _)| session.clone())
         };
         let Some(session) = session else { return post.reply("401 Unauthorized", "") };
-        let ask = match claude::event(&post.body) {
+        let Some((chat, event)) = claude::event(&post.body) else { return post.reply("200 OK", "") };
+        self.chat(&session, chat);
+        let ask = match event {
             Some(Event::Ask(ask)) => ask,
             event => {
                 if let Some(event) = event {
@@ -223,7 +331,7 @@ impl Engine {
             }
         };
         let Ok(reply) = post.later() else { return };
-        let id = self.next_request.fetch_add(1, Ordering::Relaxed) + 1;
+        let id = self.request_id();
         self.follow(&session, |tracker| {
             tracker.ask(id, ask, Box::new(move |answer| reply(claude::decision(answer))));
             true
@@ -232,8 +340,21 @@ impl Engine {
         self.follow(&session, |tracker| tracker.withdrawn(id));
     }
 
+    fn request_id(&self) -> u64 {
+        self.next_request.fetch_add(1, Ordering::Relaxed) + 1
+    }
+
+    fn chat(&self, session: &str, chat: String) {
+        if !chat.is_empty()
+            && let Some(followed) = self.agents.lock().unwrap().get_mut(session)
+        {
+            followed.chat = Some(chat);
+        }
+    }
+
     fn titled(&self, session: &str, title: &str) {
-        if let Some(event) = claude::title(title) {
+        let is_claude = self.agents.lock().unwrap().get(session).is_some_and(|it| it.agent == Agent::Claude);
+        if is_claude && let Some(event) = claude::title(title) {
             self.follow(session, |tracker| tracker.apply(event));
         }
     }
@@ -260,7 +381,7 @@ impl Engine {
 
     fn ended(&self, session: &str, code: u32) {
         self.sessions.lock().unwrap().remove(session);
-        self.agents.lock().unwrap().remove(session);
+        self.forget(session);
         self.tell(&Message::Exited { session: session.to_owned(), code });
         self.leave_if_unused();
     }
@@ -282,5 +403,42 @@ impl Engine {
 
     fn session(&self, id: &str) -> Result<Arc<Session>> {
         self.sessions.lock().unwrap().get(id).cloned().context("this session is not running")
+    }
+}
+
+impl relay::Reader for CodexLink {
+    fn terminal_said(&mut self, message: &[u8]) {
+        self.conversation.terminal_said(message);
+    }
+
+    fn server_said(&mut self, message: &[u8]) {
+        let signals = self.conversation.server_said(message);
+        let Some(engine) = self.engine.upgrade().filter(|_| !signals.is_empty()) else { return };
+        for signal in signals {
+            match signal {
+                codex::Signal::Event(event) => engine.follow(&self.session, |tracker| tracker.apply(event)),
+                codex::Signal::Chat(chat) => engine.chat(&self.session, chat),
+                codex::Signal::Ask(request, ask) => {
+                    let id = engine.request_id();
+                    self.asked.push((request.clone(), id));
+                    let injector = self.injector.clone();
+                    let reply = move |answer| {
+                        if let Some(message) = codex::decision(&request, answer) {
+                            injector.send(&message);
+                        }
+                    };
+                    engine.follow(&self.session, |tracker| {
+                        tracker.ask(id, ask, Box::new(reply));
+                        true
+                    });
+                }
+                codex::Signal::Answered(request) => {
+                    if let Some(at) = self.asked.iter().position(|(asked, _)| *asked == request) {
+                        let (_, id) = self.asked.remove(at);
+                        engine.follow(&self.session, |tracker| tracker.withdrawn(id));
+                    }
+                }
+            }
+        }
     }
 }

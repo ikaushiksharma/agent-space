@@ -30,18 +30,25 @@ pub async fn list_sessions(engine: State<'_, Engine>) -> Reply<Vec<SessionInfo>>
 #[tauri::command]
 pub async fn start_session(
     engine: State<'_, Engine>,
+    agent: Agent,
     cwd: String,
     task: String,
     cols: u16,
     rows: u16,
 ) -> Reply<String> {
     let session = Uuid::new_v4().to_string();
-    let mut arguments = vec!["--session-id".into(), session.clone()];
+    let mut argv = match agent {
+        // Claude takes the ID we choose. Codex chooses its own, and the engine finds it out.
+        Agent::Claude => words(&["claude", "--session-id", &session]),
+        // Without -C, Codex would work in the folder of the server that all its sessions share.
+        Agent::Codex => words(&["codex", "-C", &cwd]),
+    };
     if !task.trim().is_empty() {
         // After `--`, a task that starts with a dash is still a task.
-        arguments.extend(["--".into(), task.trim().into()]);
+        argv.extend(words(&["--", task.trim()]));
     }
-    ask(&engine, claude(session.clone(), cwd, arguments, cols, rows)).await?;
+    let options = StartOptions { session: session.clone(), cwd, argv, agent: Some(agent), cols, rows };
+    ask(&engine, Command::Start(options)).await?;
     Ok(session)
 }
 
@@ -53,16 +60,22 @@ pub async fn continue_sessions(engine: State<'_, Engine>, cols: u16, rows: u16) 
         .await
         .map_err(|error| error.to_string())?
         .map_err(|error| format!("{error:#}"))?;
-    for SessionInfo { session, cwd, .. } in sessions {
-        let arguments = vec!["--resume".into(), session.clone()];
-        ask(&engine, claude(session, cwd, arguments, cols, rows)).await?;
+    for SessionInfo { session, cwd, agent, chat, .. } in sessions {
+        // Versions 1 and 2 had only Claude, and named each session after its chat.
+        let agent = agent.unwrap_or(Agent::Claude);
+        let argv = match (agent, chat) {
+            (Agent::Claude, chat) => words(&["claude", "--resume", chat.as_deref().unwrap_or(&session)]),
+            (Agent::Codex, Some(chat)) => words(&["codex", "resume", &chat, "-C", &cwd]),
+            // It had not opened a chat yet, so there is nothing to continue.
+            (Agent::Codex, None) => continue,
+        };
+        ask(&engine, Command::Start(StartOptions { session, cwd, argv, agent: Some(agent), cols, rows })).await?;
     }
     Ok(())
 }
 
-fn claude(session: String, cwd: String, arguments: Vec<String>, cols: u16, rows: u16) -> Command {
-    let argv = [vec!["claude".into()], arguments].concat();
-    Command::Start(StartOptions { session, cwd, argv, agent: Some(Agent::Claude), cols, rows })
+fn words(words: &[&str]) -> Vec<String> {
+    words.iter().map(|word| word.to_string()).collect()
 }
 
 #[tauri::command]

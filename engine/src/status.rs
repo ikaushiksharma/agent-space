@@ -39,6 +39,11 @@ pub enum Event {
         name: String,
     },
     HelperEnded(String),
+    Named(String),
+    /// The terminal shows another chat now, or its first.
+    NewChat {
+        name: Option<String>,
+    },
     /// The terminal shows the agent at work, or waiting for the user.
     Title {
         working: bool,
@@ -55,6 +60,8 @@ pub struct Ask {
     pub summary: String,
     pub detail: String,
     pub answerable: bool,
+    /// The terminal shows nothing about this while we hold it.
+    pub hidden: bool,
 }
 
 #[derive(Default)]
@@ -87,9 +94,8 @@ impl Tracker {
 
     /// Raises the hand. `reply` is kept until the request is answered here or in the terminal.
     pub fn ask(&mut self, id: u64, ask: Ask, reply: Reply) {
-        // While a helper's request is held, the terminal does not show it. If it can't be answered
-        // here either, the helper would be stuck, so the terminal has to ask.
-        let hidden = ask.helper.is_some();
+        // If it can't be answered here either, the agent would be stuck, so the terminal has to ask.
+        let hidden = ask.hidden;
         let hold = ask.answerable || !hidden;
         let mut reply = Some(reply);
         if !hold && let Some(reply) = reply.take() {
@@ -198,6 +204,12 @@ impl Tracker {
                 self.close(|open| open.helper.as_ref() == Some(&ended));
                 self.helpers.retain(|(id, _)| *id != ended);
             }
+            Event::Named(name) => self.status.name = Some(name),
+            Event::NewChat { name } => {
+                self.close(|_| true);
+                self.helpers.clear();
+                self.status = Status { activity: Activity::Idle, name, since: self.status.since, ..Status::default() };
+            }
             Event::Title { working, name } => {
                 if name.is_some() {
                     self.status.name = name;
@@ -276,6 +288,7 @@ mod tests {
             summary: "Run a command".into(),
             detail: "npm test".into(),
             answerable,
+            hidden: helper.is_some(),
         };
         let answers = answers.clone();
         tracker.ask(id, ask, Box::new(move |answer| answers.lock().unwrap().push((id, answer))));

@@ -7,7 +7,7 @@ use std::io::{self, Read, Write};
 
 use serde::{Deserialize, Serialize};
 
-pub const VERSION: u32 = 2;
+pub const VERSION: u32 = 3;
 const MAX_FRAME: usize = 8 * 1024 * 1024;
 
 const JSON: u8 = 0;
@@ -80,6 +80,12 @@ pub struct SessionInfo {
     pub cwd: String,
     pub agent: Option<Agent>,
     pub pid: Option<u32>,
+    /// The chat's own ID, for continuing it later. Unknown until the agent has told it.
+    #[serde(default)]
+    pub chat: Option<String>,
+    /// Sessions are listed in the order they started.
+    #[serde(default)]
+    pub started: u64,
     /// Missing from version 1, whose sessions a newer app still has to list.
     #[serde(default)]
     pub status: Status,
@@ -89,6 +95,7 @@ pub struct SessionInfo {
 #[serde(rename_all = "snake_case")]
 pub enum Agent {
     Claude,
+    Codex,
 }
 
 /// What an agent is doing, in the same words for every kind of agent.

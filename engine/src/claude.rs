@@ -2,14 +2,12 @@
 //!
 //! `probes/claude_signals.py` shows these events from a real session.
 
-use std::fmt::Write;
-use std::hash::{DefaultHasher, Hash, Hasher};
-
 use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::protocol::{Answer, RequestKind};
 use crate::status::{Ask, Event};
+use crate::text::{call, first_line, questions, visible};
 
 /// Carries the session's secret, so it never appears in the list of running programs.
 pub const TOKEN: &str = "AGENT_SPACE_TOKEN";
@@ -74,6 +72,8 @@ pub fn title(title: &str) -> Option<Event> {
 struct Hook {
     hook_event_name: String,
     #[serde(default)]
+    session_id: String,
+    #[serde(default)]
     agent_id: Option<String>,
     #[serde(default)]
     agent_type: Option<String>,
@@ -101,8 +101,13 @@ struct BackgroundTask {
     kind: String,
 }
 
-pub fn event(body: &[u8]) -> Option<Event> {
+/// What one event means, and the chat it came from. Claude can continue that chat by its ID.
+pub fn event(body: &[u8]) -> Option<(String, Option<Event>)> {
     let hook: Hook = serde_json::from_slice(body).ok()?;
+    Some((hook.session_id.clone(), meaning(hook)))
+}
+
+fn meaning(hook: Hook) -> Option<Event> {
     let helper = hook.agent_id;
     Some(match hook.hook_event_name.as_str() {
         // Claude also sends itself prompts, such as "a helper finished".
@@ -146,7 +151,7 @@ fn ask(helper: Option<String>, tool: &str, input: &Value) -> Ask {
     };
     let field = |name: &str| input[name].as_str().map(visible);
     let (summary, detail) = match tool {
-        "AskUserQuestion" => question(input),
+        "AskUserQuestion" => questions(&input["questions"]),
         "ExitPlanMode" => ("Approve the plan".into(), field("plan").unwrap_or_default()),
         _ => {
             let known = match tool {
@@ -163,26 +168,9 @@ fn ask(helper: Option<String>, tool: &str, input: &Value) -> Ask {
             known.map_or_else(|| (format!("Use {}", visible(tool)), whole()), |(what, exact)| (what.into(), exact))
         }
     };
-    Ask { helper, call: call(tool, input), kind, summary, detail, answerable }
-}
-
-fn question(input: &Value) -> (String, String) {
-    let questions = input["questions"].as_array().map(Vec::as_slice).unwrap_or_default();
-    let text = |question: &Value| question["question"].as_str().map(visible).unwrap_or_default();
-    let mut detail = String::new();
-    for question in questions {
-        if questions.len() > 1 {
-            let _ = writeln!(detail, "{}", text(question));
-        }
-        for option in question["options"].as_array().into_iter().flatten() {
-            let _ = writeln!(detail, "• {}", visible(option["label"].as_str().unwrap_or_default()));
-        }
-    }
-    let summary = match questions {
-        [only] => text(only),
-        _ => format!("{} questions", questions.len()),
-    };
-    (summary, detail.trim_end().into())
+    // While we hold a helper's request, the terminal shows nothing about it.
+    let hidden = helper.is_some();
+    Ask { helper, call: call(tool, input), kind, summary, detail, answerable, hidden }
 }
 
 /// A few words for "what is it doing right now".
@@ -203,37 +191,12 @@ fn step(tool: &str, input: &Value) -> String {
     text.unwrap_or_else(|| format!("Using {}", visible(tool)))
 }
 
-fn call(tool: &str, input: &Value) -> u64 {
-    let mut hasher = DefaultHasher::new();
-    (tool, input.to_string()).hash(&mut hasher);
-    hasher.finish()
-}
-
-fn first_line(text: &str) -> Option<String> {
-    text.lines().map(str::trim).find(|line| !line.is_empty()).map(visible)
-}
-
-/// Shows characters that could hide or reorder part of a command the user is about to allow.
-fn visible(text: &str) -> String {
-    let mut shown = String::with_capacity(text.len());
-    for char in text.chars() {
-        let hidden =
-            matches!(char, '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{2069}' | '\u{feff}');
-        if hidden || (char.is_control() && !matches!(char, '\n' | '\t')) {
-            let _ = write!(shown, "{}", char.escape_unicode());
-        } else {
-            shown.push(char);
-        }
-    }
-    shown
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn read(value: Value) -> Option<Event> {
-        event(value.to_string().as_bytes())
+        event(value.to_string().as_bytes())?.1
     }
 
     #[test]
@@ -245,11 +208,6 @@ mod tests {
         assert!(ask.answerable);
         let done = read(json!({ "hook_event_name": "PostToolUse", "tool_name": "Bash", "tool_input": input }));
         assert_eq!(done, Some(Event::ToolDone { helper: None, call: ask.call }));
-    }
-
-    #[test]
-    fn hidden_characters_are_made_visible() {
-        assert_eq!(visible("ls \u{202e}fr- mr\r"), "ls \\u{202e}fr- mr\\u{d}");
     }
 
     #[test]

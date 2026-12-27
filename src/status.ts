@@ -1,7 +1,15 @@
 // Says what an agent is doing in a few words.
-import type { Session, Status } from "./engine";
+import type { Agent, Session, Status } from "./engine";
 
 export const folderName = (path: string) => path.split("/").filter(Boolean).at(-1) ?? path;
+
+export const agentNames: Record<Agent, string> = { claude: "Claude", codex: "Codex" };
+
+/** Whether one of the folders is the other, or lies inside it. */
+export function overlaps(a: string, b: string) {
+  const [one, two] = [a, b].map((path) => `${path.replace(/\/+$/, "")}/`) as [string, string];
+  return one.startsWith(two) || two.startsWith(one);
+}
 
 export const sessionName = ({ cwd, status }: Session) => status.name ?? folderName(cwd);
 

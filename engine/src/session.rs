@@ -42,7 +42,7 @@ struct Output {
 }
 
 impl Session {
-    /// Starts the program. `extra` goes right after its name and `env` is added to its environment.
+    /// Starts the program. `extra` goes after its options and `env` is added to its environment.
     pub fn start(
         options: StartOptions,
         extra: &[String],
@@ -89,6 +89,10 @@ impl Session {
         if sender.try_send(Frame::Replay(self.options.session.clone(), history)).is_ok() {
             output.viewers.push((viewer, sender));
         }
+    }
+
+    pub fn has_ended(&self) -> bool {
+        self.output.lock().unwrap().ended
     }
 
     pub fn detach(&self, viewer: ViewerId) {
@@ -148,13 +152,17 @@ fn command(options: &StartOptions, extra: &[String]) -> CommandBuilder {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
     let mut command = CommandBuilder::new(shell);
     command.args(["-l", "-i", "-c", r#"exec "$@""#, "agent-space"]);
-    command.arg(&options.argv[0]);
+    // Options end at `--`. What follows is the task.
+    let end = options.argv.iter().position(|argument| argument == "--").unwrap_or(options.argv.len());
+    command.args(&options.argv[..end]);
     command.args(extra);
-    command.args(&options.argv[1..]);
+    command.args(&options.argv[end..]);
     command.cwd(&options.cwd);
     // An agent must not believe it runs inside the agent or terminal that started the engine.
     for (key, _) in std::env::vars() {
-        if ["CLAUDE", "CODEX", "TERM_PROGRAM", "TERM_SESSION"].iter().any(|prefix| key.starts_with(prefix)) {
+        let is_setting = matches!(key.as_str(), "CODEX_HOME" | "CLAUDE_CONFIG_DIR");
+        let is_marker = |prefix: &&str| key.starts_with(*prefix);
+        if !is_setting && ["CLAUDE", "CODEX", "TERM_PROGRAM", "TERM_SESSION"].iter().any(is_marker) {
             command.env_remove(key);
         }
     }

@@ -22,7 +22,7 @@ impl Alerts {
         }
         for request in &status.requests {
             if shown.insert((session.to_owned(), request.id)) && !quiet {
-                let title = status.name.as_deref().unwrap_or("Claude needs you");
+                let title = status.name.as_deref().unwrap_or("An agent needs you");
                 center::add(&identifier(session, request.id), title, &request.summary, &request.detail);
             }
         }

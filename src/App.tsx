@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
 import {
+  type Agent,
   type Answer,
   answerRequest,
   continueSessions,
@@ -18,7 +19,7 @@ import {
 import { NewSession } from "./NewSession";
 import { OldSessions } from "./OldSessions";
 import { RequestCard } from "./RequestCard";
-import { duration, folderName, needsYou, sessionName, stateLabel } from "./status";
+import { agentNames, duration, folderName, needsYou, sessionName, stateLabel } from "./status";
 import { TerminalView } from "./TerminalView";
 
 const LAST_SESSION = "last-session";
@@ -71,10 +72,22 @@ export function App() {
     };
   }, [refresh, select]);
 
-  async function start(cwd: string, task: string) {
+  // Cmd+1 to Cmd+9 open the sessions in their order on the left.
+  useEffect(() => {
+    const open = (event: KeyboardEvent) => {
+      const session = event.metaKey && /^[1-9]$/.test(event.key) ? sessions[Number(event.key) - 1] : undefined;
+      if (!session) return;
+      event.preventDefault();
+      select(session.session);
+    };
+    window.addEventListener("keydown", open, true);
+    return () => window.removeEventListener("keydown", open, true);
+  }, [sessions, select]);
+
+  async function start(agent: Agent, cwd: string, task: string) {
     try {
       setNotice(null);
-      const session = await startSession(cwd, task, 100, 30);
+      const session = await startSession(agent, cwd, task, 100, 30);
       await refresh();
       select(session);
     } catch (error) {
@@ -105,7 +118,7 @@ export function App() {
         <button className={current ? "" : "selected"} onClick={() => select(null)}>
           New session
         </button>
-        {sessions.map((item) => (
+        {sessions.map((item, index) => (
           <button
             key={item.session}
             className={`${item === current ? "selected" : ""} ${needsYou(item.status) ? "needs-you" : ""}`}
@@ -113,7 +126,11 @@ export function App() {
             title={item.cwd}
           >
             <span className="name">{sessionName(item)}</span>
-            {item.status.name && <small>{folderName(item.cwd)}</small>}
+            {index < 9 && <kbd>⌘{index + 1}</kbd>}
+            <small>
+              {item.agent && agentNames[item.agent]}
+              {item.status.name && ` in ${folderName(item.cwd)}`}
+            </small>
             <small>
               {stateLabel(item.status)}
               {item.status.since > 0 && `, ${duration(item.status.since, now)}`}
@@ -153,7 +170,7 @@ export function App() {
             <TerminalView key={current.session} session={current.session} onError={setNotice} />
           </>
         ) : (
-          <NewSession onStart={start} />
+          <NewSession sessions={sessions} onStart={start} />
         )}
       </main>
     </div>

@@ -1,16 +1,26 @@
 import { open } from "@tauri-apps/plugin-dialog";
 import { type FormEvent, useState } from "react";
 
+import type { Agent, Session } from "./engine";
+import { agentNames, overlaps, sessionName } from "./status";
+
 interface Props {
-  onStart: (cwd: string, task: string) => Promise<void>;
+  sessions: Session[];
+  onStart: (agent: Agent, cwd: string, task: string) => Promise<void>;
 }
 
 const LAST_FOLDER = "last-folder";
+const LAST_AGENT = "last-agent";
+const agents = Object.keys(agentNames) as Agent[];
 
-export function NewSession({ onStart }: Props) {
+export function NewSession({ sessions, onStart }: Props) {
+  const [agent, setAgent] = useState<Agent>(
+    () => agents.find((name) => name === localStorage.getItem(LAST_AGENT)) ?? "claude",
+  );
   const [folder, setFolder] = useState(() => localStorage.getItem(LAST_FOLDER) ?? "");
   const [task, setTask] = useState("");
   const [starting, setStarting] = useState(false);
+  const neighbours = folder ? sessions.filter((session) => overlaps(session.cwd, folder)) : [];
 
   async function chooseFolder() {
     const chosen = await open({ directory: true, defaultPath: folder || undefined });
@@ -21,13 +31,23 @@ export function NewSession({ onStart }: Props) {
     event.preventDefault();
     setStarting(true);
     localStorage.setItem(LAST_FOLDER, folder);
-    await onStart(folder, task);
+    localStorage.setItem(LAST_AGENT, agent);
+    await onStart(agent, folder, task);
     setStarting(false);
   }
 
   return (
     <form className="new-session" onSubmit={submit}>
-      <h1>Start a Claude session</h1>
+      <h1>Start a session</h1>
+      <fieldset className="row">
+        <legend>Agent</legend>
+        {agents.map((name) => (
+          <label key={name} className="choice">
+            <input type="radio" name="agent" checked={agent === name} onChange={() => setAgent(name)} />
+            {agentNames[name]}
+          </label>
+        ))}
+      </fieldset>
       <label htmlFor="folder">Project folder</label>
       <div className="row">
         <input
@@ -41,6 +61,12 @@ export function NewSession({ onStart }: Props) {
           Choose
         </button>
       </div>
+      {neighbours.length > 0 && (
+        <p className="warning" role="status">
+          Already working in this folder: {neighbours.map(sessionName).join(", ")}. Agents in the same folder can
+          overwrite each other's changes.
+        </p>
+      )}
       <label htmlFor="task">Task (optional)</label>
       <textarea id="task" value={task} onChange={(event) => setTask(event.target.value)} rows={4} />
       <button className="primary" disabled={!folder || starting}>
