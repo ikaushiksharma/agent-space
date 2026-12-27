@@ -133,7 +133,7 @@ The relay passes everything on unchanged and reads along. Allow and Deny are sen
 - Codex says when a request was answered, in the app or in the terminal, so the hand comes down at once.
 - Allow is only offered when we can show exactly what it allows. Everything else is answered in the terminal.
 - `/new` and `/resume` in the terminal are followed.
-- The server starts with the first Codex session and stops with the last. It runs in a terminal of the engine, so it can't be left behind.
+- The server starts with the first Codex session and stops with the last. While a turn is running it ignores a normal stop, so the engine forces it after 5 seconds and only then leaves. After a crash, the next engine ends the old server.
 - Tests use a stand-in for the model (`probes/fake_model.py`), so they run the real Codex program without using a plan.
 - Not tested with the real program yet: helpers, questions, file edits and network access. Their rules are covered by unit tests.
 

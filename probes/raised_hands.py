@@ -228,11 +228,11 @@ with tempfile.TemporaryDirectory(prefix="as probe ") as folder:
         [thread.start() for thread in threads]
         [thread.join() for thread in threads]
         end = time.time() + 7
-        while (left := subprocess.run(["pgrep", "-f", folder + "/codex.sock"], capture_output=True, text=True).stdout.split()) and time.time() < end:
+        while (left := subprocess.run(["pgrep", "-f", folder + "/codex-"], capture_output=True, text=True).stdout.split()) and time.time() < end:
             time.sleep(0.3)
-        relays = [name for name in os.listdir(folder) if name.startswith("relay")]
-        print("left behind:", left, relays)
-        failed = failed or bool(left or relays)
+        sockets = [name for name in os.listdir(folder) if name.startswith("codex-") and name != "codex-home"]
+        print("left behind:", left, sockets)
+        failed = failed or bool(left or sockets)
     finally:
         engine.kill()
 sys.exit(failed)

@@ -170,6 +170,6 @@ try:
     if case in ("allow", "deny"): print("SCREEN:", text(420))
 finally:
     for each in (pid, server.pid):
-        try: os.kill(each, signal.SIGTERM)
+        try: os.kill(each, signal.SIGKILL)
         except ProcessLookupError: pass
     print("model tools:", model.tools)

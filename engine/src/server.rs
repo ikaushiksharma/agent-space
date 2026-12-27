@@ -24,6 +24,7 @@ use crate::{claude, codex, hooks, relay};
 
 /// Frames a window may fall behind before it has to attach again.
 const VIEWER_QUEUE: usize = 1024;
+const CODEX_SOCKET: &str = "codex-";
 const CODEX_START: Duration = Duration::from_secs(15);
 
 #[derive(Default)]
@@ -37,8 +38,10 @@ struct Engine {
     hook_port: u16,
     folder: PathBuf,
     /// The one server behind all Codex sessions. Runs only while there are any.
-    codex_server: Mutex<Option<Session>>,
-    next_relay: AtomicU64,
+    codex_server: Mutex<Option<(PathBuf, Session)>>,
+    /// Codex servers that have not ended yet. One that is busy takes a while to stop.
+    codex_running: AtomicU64,
+    next_socket: AtomicU64,
 }
 
 struct Followed {
@@ -74,6 +77,7 @@ pub fn run(folder: &Path) -> Result<bool> {
     if socket.exists() {
         fs::remove_file(&socket)?;
     }
+    clear_codex(folder);
     let listener = UnixListener::bind(&socket).context("could not open the socket")?;
     let engine = Arc::new_cyclic(|engine: &Weak<Engine>| {
         let engine = engine.clone();
@@ -92,6 +96,31 @@ pub fn run(folder: &Path) -> Result<bool> {
         thread::spawn(move || engine.serve(stream));
     }
     Ok(true)
+}
+
+/// Ends Codex servers that an earlier engine left behind when it crashed.
+fn clear_codex(folder: &Path) {
+    for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        let number = name.strip_prefix(CODEX_SOCKET).and_then(|rest| rest.strip_suffix(".sock"));
+        if number.is_none_or(|number| number.parse::<u64>().is_err()) {
+            continue;
+        }
+        if let Some(pid) = UnixStream::connect(entry.path()).ok().and_then(|server| listener_pid(&server)) {
+            unsafe { libc::kill(pid, libc::SIGKILL) };
+        }
+        let _ = fs::remove_file(entry.path());
+    }
+}
+
+/// The program that listens at the other end.
+fn listener_pid(stream: &UnixStream) -> Option<libc::pid_t> {
+    let mut pid: libc::pid_t = 0;
+    let mut size = size_of_val(&pid) as libc::socklen_t;
+    let (level, name) = (libc::SOL_LOCAL, libc::LOCAL_PEERPID);
+    let result = unsafe { libc::getsockopt(stream.as_raw_fd(), level, name, (&raw mut pid).cast(), &raw mut size) };
+    (result == 0 && pid > 0).then_some(pid)
 }
 
 fn lock(path: &Path) -> Result<Option<File>> {
@@ -230,19 +259,17 @@ impl Engine {
         }
         if followed.agent == Agent::Codex
             && last
-            && let Some(server) = self.codex_server.lock().unwrap().take()
+            && let Some((socket, server)) = self.codex_server.lock().unwrap().take()
         {
             server.stop();
+            let _ = fs::remove_file(socket);
         }
     }
 
     /// Opens a private way to the Codex server for one terminal, and returns its socket.
     fn codex_relay(self: &Arc<Self>, session: &str) -> Result<String> {
         let server = self.codex_server()?;
-        // Socket paths have to be short, so this can't be named after the session.
-        let number = self.next_relay.fetch_add(1, Ordering::Relaxed);
-        let socket = self.folder.join(format!("relay-{number}.sock"));
-        let _ = fs::remove_file(&socket);
+        let socket = self.codex_socket();
         if let Some(followed) = self.agents.lock().unwrap().get_mut(session) {
             followed.relay = Some(socket.clone());
         }
@@ -261,13 +288,13 @@ impl Engine {
     }
 
     /// Starts the Codex server unless it is running, and returns its socket.
-    fn codex_server(&self) -> Result<PathBuf> {
-        let socket = self.folder.join("codex.sock");
+    fn codex_server(self: &Arc<Self>) -> Result<PathBuf> {
         let mut server = self.codex_server.lock().unwrap();
-        if server.is_some() && UnixStream::connect(&socket).is_ok() {
-            return Ok(socket);
+        if let Some((socket, _)) = server.as_ref().filter(|(_, server)| !server.has_ended()) {
+            return Ok(socket.clone());
         }
-        let _ = fs::remove_file(&socket);
+        // A new name each time, because an earlier server may still be stopping.
+        let socket = self.codex_socket();
         let options = StartOptions {
             session: "codex-server".into(),
             cwd: std::env::var("HOME").unwrap_or_else(|_| "/".into()),
@@ -276,18 +303,33 @@ impl Engine {
             cols: 80,
             rows: 24,
         };
-        // In a terminal of its own, so it can never outlive the engine.
-        let started = server.insert(Session::start(options, &[], &[], |_| {})?);
+        let engine = self.clone();
+        self.codex_running.fetch_add(1, Ordering::SeqCst);
+        let started = Session::start(options, &[], &[], move |event| {
+            if let SessionEvent::Exited(_) = event {
+                engine.codex_running.fetch_sub(1, Ordering::SeqCst);
+                engine.leave_if_unused();
+            }
+        })
+        .inspect_err(|_| {
+            self.codex_running.fetch_sub(1, Ordering::SeqCst);
+        })?;
         let deadline = Instant::now() + CODEX_START;
         while UnixStream::connect(&socket).is_err() {
             if Instant::now() > deadline || started.has_ended() {
                 started.stop();
-                *server = None;
                 bail!("Codex could not be started. Check that `codex` works in Terminal.");
             }
             thread::sleep(Duration::from_millis(30));
         }
+        *server = Some((socket.clone(), started));
         Ok(socket)
+    }
+
+    /// Socket paths have to be short, so these are numbered.
+    fn codex_socket(&self) -> PathBuf {
+        let number = self.next_socket.fetch_add(1, Ordering::Relaxed);
+        self.folder.join(format!("{CODEX_SOCKET}{number}.sock"))
     }
 
     fn list(&self) -> Vec<SessionInfo> {
@@ -393,10 +435,11 @@ impl Engine {
         }
     }
 
-    /// Ends the engine once no window is open and no agent is running.
+    /// Ends the engine once no window is open and nothing it started is running.
     fn leave_if_unused(&self) {
         let sessions = self.sessions.lock().unwrap();
-        if sessions.is_empty() && self.viewers.lock().unwrap().is_empty() {
+        let codex_ended = self.codex_running.load(Ordering::SeqCst) == 0;
+        if sessions.is_empty() && codex_ended && self.viewers.lock().unwrap().is_empty() {
             std::process::exit(0);
         }
     }
