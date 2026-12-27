@@ -132,6 +132,11 @@ fn listener_pid(stream: &UnixStream) -> Option<libc::pid_t> {
     (result == 0 && pid > 0).then_some(pid)
 }
 
+/// Whether an engine owns this folder, also while it is too busy to answer.
+pub fn is_running(folder: &Path) -> bool {
+    folder.exists() && lock(&folder.join("engine.lock")).is_ok_and(|lock| lock.is_none())
+}
+
 fn lock(path: &Path) -> Result<Option<File>> {
     let file = OpenOptions::new().create(true).truncate(false).write(true).mode(0o600).open(path)?;
     if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0 {

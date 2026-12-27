@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { type Appearance, appearances, applyAppearance, savedAppearance } from "./appearance";
 import type { Session } from "./engine";
+import { Icon } from "./Icon";
 import { Peek } from "./Peek";
 import type { Agent } from "./scene/office";
 import { type RoomInUse, Scene, type Target } from "./scene/scene";
@@ -14,11 +15,16 @@ interface Props {
   colors: ReadonlyMap<string, number>;
   selected: string | null;
   room: RoomInUse;
+  /** Names and text are hidden. The sessions already come without them. */
+  isHidden: boolean;
+  isOnTop: boolean;
   onOpen: (session: string) => void;
   /** An empty desk was clicked. A studio in use tells its folder. */
   onNew: (folder: string | null) => void;
   onLibrary: () => void;
   onClose: () => void;
+  onHide: () => void;
+  onTop: () => void;
 }
 
 /** Long enough that crossing the office with the pointer opens nothing. */
@@ -40,7 +46,7 @@ const agentOf = (session: Session, colors: Props["colors"]): Agent => ({
   outside: session.outside,
 });
 
-export function OfficeView({ sessions, colors, selected, room, ...actions }: Props) {
+export function OfficeView({ sessions, colors, selected, room, isHidden, isOnTop, ...actions }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const names = useRef<HTMLDivElement>(null);
   const scene = useRef<Scene>(null);
@@ -79,8 +85,8 @@ export function OfficeView({ sessions, colors, selected, room, ...actions }: Pro
 
   useEffect(() => {
     // The first list is in place at once, so an empty one must not come before it.
-    if (sessions) scene.current?.update(sessions.map((session) => agentOf(session, colors)), selected, room);
-  }, [sessions, colors, selected, room]);
+    if (sessions) scene.current?.update(sessions.map((session) => agentOf(session, colors)), selected, room, isHidden);
+  }, [sessions, colors, selected, room, isHidden]);
 
   function changeAppearance() {
     const next = appearances[(appearances.indexOf(appearance) + 1) % appearances.length]!;
@@ -96,18 +102,35 @@ export function OfficeView({ sessions, colors, selected, room, ...actions }: Pro
       <canvas ref={canvas} role="img" aria-label={`Office with ${sessions?.length ?? 0} agents. ${waiting} need you.`} />
       <div className="names" ref={names} aria-hidden="true" />
       <div className="view">
-        <button className="look" onClick={changeAppearance} title={looks[appearance].name} aria-label={looks[appearance].name}>
+        <Toggle icon={isHidden ? "eye-off" : "eye"} label="Hide names and text" isOn={isHidden} onClick={actions.onHide} />
+        <Toggle icon="pin" label="Keep on top of other windows" isOn={isOnTop} onClick={actions.onTop} />
+        <button className="icon" onClick={changeAppearance} {...name(looks[appearance].name)}>
           {looks[appearance].icon}
         </button>
-        <button aria-label="Zoom out" title="Zoom out" onClick={() => scene.current?.zoom(-1)}>
+        <button {...name("Zoom out")} onClick={() => scene.current?.zoom(-1)}>
           −
         </button>
-        <button aria-label="Zoom in" title="Zoom in" onClick={() => scene.current?.zoom(1)}>
+        <button {...name("Zoom in")} onClick={() => scene.current?.zoom(1)}>
           +
         </button>
         <button onClick={() => scene.current?.fit()}>Fit</button>
       </div>
-      {hovered && peeked && <Peek key={peeked.session} session={peeked} x={hovered.x} y={hovered.y} />}
+      {hovered && peeked && <Peek key={peeked.session} session={peeked} isHidden={isHidden} x={hovered.x} y={hovered.y} />}
     </section>
   );
 }
+
+const name = (text: string) => ({ title: text, "aria-label": text });
+
+interface ToggleProps {
+  icon: Parameters<typeof Icon>[0]["name"];
+  label: string;
+  isOn: boolean;
+  onClick: () => void;
+}
+
+const Toggle = ({ icon, label, isOn, onClick }: ToggleProps) => (
+  <button className="icon" aria-pressed={isOn} onClick={onClick} {...name(label)}>
+    <Icon name={icon} />
+  </button>
+);

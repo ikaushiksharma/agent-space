@@ -54,7 +54,7 @@ A small Rust program that runs separately from the window, so agents keep workin
 
 **Design rules for the engine**
 
-- It runs from its own copy outside the app, started by macOS itself. Otherwise an app update can make running agents lose their permission to open protected folders.
+- It runs from its own copy outside the app, started by macOS itself. As the app's child, everything its agents open would count as opened by the app, so quitting or updating the app could cost them their permission to open protected folders. The copy is only replaced while no engine runs. A test copy of the app, with `AGENT_SPACE_FOLDER` set, starts its engine directly.
 - It holds a lock for as long as it runs, and only the lock's holder may replace the connection file. Getting this wrong leaves terminals that accept typing but do nothing.
 - "Can't tell" is never treated as "stopped". The app waits and checks again.
 - One place handles reconnecting, so the window never opens competing connections.
@@ -152,6 +152,15 @@ The relay passes everything on unchanged and reads along. Allow and Deny are sen
 - With Reduce Motion, nobody walks. They are simply where they belong.
 - Hovering reads the terminal in the background at its real size and shows its last lines.
 
+### The menu bar item and hidden text
+
+- The item is a small person. When someone needs you, it turns red, raises a hand and shows how many wait. Its menu lists the sessions, and it works while the window is closed.
+- It is a normal Mac menu instead of a second window, so it costs almost no memory. It is only built again when a name, state or request changes.
+- Allow and Deny are only offered next to the whole request. Longer ones are opened in the window, because nobody should allow what they can't see. The request's own ID goes along with the answer.
+- Sessions in Terminal are not in the menu, because the app only follows them while its window is visible.
+- **Hide names and text** replaces every name with a number and covers panels, terminals and the library. The menu and notifications follow it, and older notifications are cleared. Nothing can be allowed from the menu while text is hidden.
+- **Keep on top** works on every desktop, but not over full screen apps. macOS only allows that to apps without a Dock icon (**tested**).
+
 ### Bringing a chat in
 
 1. The library lists past Claude Code and Codex chats by project. Claude's come from its chat files, of which only the start and end are read. Codex's come from its own server, started for a moment.
@@ -214,6 +223,10 @@ agent-space/
     relay.rs     sits between a Codex terminal and its server
   src-tauri/src/
     engine.rs    connection to the engine
+    launch.rs    the engine's own copy, run by macOS
+    menubar.rs   the item in the menu bar
+    window.rs    the window's place, and keeping it on top
+    remove.rs    takes the app off this Mac
     notify.rs    alerts and clicks
     chats.rs     past chats of both agents
     terminals.rs Claude sessions that run in Terminal
@@ -221,6 +234,8 @@ agent-space/
     App.tsx      sessions, and what is open
     OfficeView, Peek, SessionBar, SessionPanel, TerminalView, RequestCard, NewSession
     Library, TerminalSession
+    onTop.ts     keeps the window above others
+    privacy.ts   hides names and text
     scene/
       office.ts    who sits where, and how they walk there
       painter.ts   draws the rooms and people
@@ -263,8 +278,9 @@ Each step ends with something you can use, and with a check that must pass.
 - **Result, 28 December 2026:** passes with real programs. A Claude chat moved out of another terminal with its history. A Claude and a Codex chat both came back after the engine was killed. The Mac itself was not restarted for this. The garden adds about 0.4% of one core and under 10 MB, so the calm office with six agents now uses 3 to 4% in the test window.
 
 ### Step 6: all-day use
-- Small window, keep on top, hide text, clean removal. Then two weeks of real use.
+- Menu bar item, keep on top, hide text, clean removal, and the engine's own copy. Then two weeks of real use.
 - **Passes when** the PRD's "version one is done when" list is true.
+- **Result, 28 December 2026:** everything is built. A test copy of the app, with its own identity, showed a waiting agent in the menu, allowed its request, kept the agent running after quitting, and then removed itself with all its files. macOS would ask before agents open Documents, Desktop or Downloads, and doesn't refuse. The two weeks of real use are still to come.
 
 ### After version one
 Second theme, handover between agents, separate worktrees, a third agent, voice, open-source release.

@@ -220,6 +220,12 @@ pub async fn answer_request(engine: State<'_, Engine>, session: String, request:
     ask(&engine, Command::Answer { session, request, answer }).await.map(drop)
 }
 
+/// Not async, so it is in place before the window asks for anything else.
+#[tauri::command]
+pub fn hide_text(engine: State<'_, Engine>, hidden: bool) {
+    engine.hide_text(hidden);
+}
+
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
@@ -246,7 +252,8 @@ mod tests {
 
     fn start(name: &str) -> (Engine, PathBuf) {
         let folder = std::env::temp_dir().join(format!("as-{name}-{}", std::process::id()));
-        (Engine::new(PathBuf::from(given("ENGINE")), folder.clone(), Box::new(|_, _| {})), folder)
+        let job = std::env::var("JOB").ok().map(|job| format!("{job}-{name}"));
+        (Engine::new(PathBuf::from(given("ENGINE")), job, folder.clone(), Box::new(|_, _| {})), folder)
     }
 
     /// Waits until a word from the chat is on the session's screen.

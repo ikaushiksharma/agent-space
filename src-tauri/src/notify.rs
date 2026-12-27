@@ -2,19 +2,23 @@
 
 use std::collections::HashSet;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use agent_engine::protocol::Status;
 use tauri::{AppHandle, Emitter, Manager};
 
 /// One alert per request, however often its session changes.
 #[derive(Default)]
-pub struct Alerts(Mutex<HashSet<(String, u64)>>);
+pub struct Alerts {
+    shown: Mutex<HashSet<(String, u64)>>,
+    hides_text: AtomicBool,
+}
 
 impl Alerts {
     /// Alerts for new requests and takes back alerts for answered ones.
     /// `quiet` only remembers them, for requests that were already open when the app started.
     pub fn update(&self, session: &str, status: &Status, quiet: bool) {
-        let mut shown = self.0.lock().unwrap();
+        let mut shown = self.shown.lock().unwrap();
         let open: HashSet<u64> = status.requests.iter().map(|request| request.id).collect();
         let answered: Vec<_> = shown.extract_if(|(owner, id)| owner == session && !open.contains(id)).collect();
         if !answered.is_empty() {
@@ -22,9 +26,25 @@ impl Alerts {
         }
         for request in &status.requests {
             if shown.insert((session.to_owned(), request.id)) && !quiet {
-                let title = status.name.as_deref().unwrap_or("An agent needs you");
-                center::add(&identifier(session, request.id), title, &request.summary, &request.detail);
+                let anyone = "An agent needs you";
+                let (title, subtitle, body) = match self.hides_text() {
+                    true => (anyone, "", ""),
+                    false => (status.name.as_deref().unwrap_or(anyone), &*request.summary, &*request.detail),
+                };
+                center::add(&identifier(session, request.id), title, subtitle, body);
             }
+        }
+    }
+
+    pub fn hides_text(&self) -> bool {
+        self.hides_text.load(Ordering::Relaxed)
+    }
+
+    pub fn hide_text(&self, hidden: bool) {
+        self.hides_text.store(hidden, Ordering::Relaxed);
+        if hidden {
+            // Those in Notification Center still show what they were about.
+            center::clear();
         }
     }
 
@@ -54,10 +74,16 @@ fn identifier(session: &str, request: u64) -> String {
 }
 
 fn clicked(app: &AppHandle, identifier: &str) {
-    show_window(app);
-    if let Some((session, _)) = identifier.split_once('/') {
-        let _ = app.emit("open-session", session);
+    match identifier.split_once('/') {
+        Some((session, _)) => open(app, session),
+        None => show_window(app),
     }
+}
+
+/// Shows a session in the window.
+pub fn open(app: &AppHandle, session: &str) {
+    show_window(app);
+    let _ = app.emit("open-session", session);
 }
 
 #[cfg(target_os = "macos")]

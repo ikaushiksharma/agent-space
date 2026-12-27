@@ -32,7 +32,8 @@ button.primary { color: var(--paper); background: var(--ink); }
 .office .tag.helper { max-width: 170px; padding: 1px 6px 2px; font-size: 11.5px; font-weight: 500; background: var(--raised); }
 .office .view { position: absolute; right: 16px; bottom: 16px; display: flex; gap: 9px; }
 .office .view button { min-width: 34px; }
-.office .view .look { padding: 0; font: 18px/1 -apple-system, system-ui, sans-serif; }
+.office .view .icon { display: grid; place-items: center; padding: 0; font: 18px/1 -apple-system, system-ui, sans-serif; }
+.office .view [aria-pressed="true"] { color: var(--paper); background: var(--ink); }
 
 .peek { position: absolute; z-index: 2; width: 400px; padding: 10px 12px; pointer-events: none; background: var(--paper); box-shadow: var(--edge); }
 .peek p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--soft); }

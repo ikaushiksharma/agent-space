@@ -1,7 +1,7 @@
 // The office in the window: camera, name tags, pointer, and drawing only when something changes.
 import { type Agent, Office, type Person } from "./office";
 import { night } from "../appearance";
-import { helperCount } from "../status";
+import { folderName, helperCount } from "../status";
 import { bounds, floorAt, Painter, type Point, project, robotPlaces } from "./painter";
 import { theme } from "./theme";
 
@@ -61,6 +61,7 @@ export class Scene {
   private isManual = false;
   private selected: string | null = null;
   private room: RoomInUse = null;
+  private isHidden = false;
   private shown: { x: number; y: number; id: string; height: number }[] = [];
 
   private burst = 0;
@@ -89,11 +90,13 @@ export class Scene {
     this.layer.replaceChildren();
   }
 
-  update(agents: Agent[], selected: string | null, room: RoomInUse) {
+  /** `isHidden` shows numbers instead of project names. */
+  update(agents: Agent[], selected: string | null, room: RoomInUse, isHidden: boolean) {
     const goal = this.focus();
     if (selected !== this.selected || room !== this.room) this.isManual = false;
     this.selected = selected;
     this.room = room;
+    this.isHidden = isHidden;
     this.office.update(agents, !this.motion.matches);
     const next = this.focus();
     if (!this.isManual || goal?.x !== next?.x || goal?.z !== next?.z) this.frame();
@@ -213,7 +216,7 @@ export class Scene {
       const [x, z] = theme.studio.label as [number, number];
       if (!studio || !hasNames) return;
       const at = toWindow(project(index * theme.pitch + x, z));
-      const name = studio.project.split("/").filter(Boolean).at(-1) ?? "";
+      const name = this.isHidden ? `Project ${index + 1}` : folderName(studio.project);
       place(`studio ${index}`, "room", name, at, false);
       const { width, height } = this.tag(`studio ${index}`, "room", name);
       projectNames[index] = { ...at, width, height };

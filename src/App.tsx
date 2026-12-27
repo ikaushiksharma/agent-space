@@ -25,6 +25,8 @@ import { Library } from "./Library";
 import { NewSession } from "./NewSession";
 import { OfficeView } from "./OfficeView";
 import { OldSessions } from "./OldSessions";
+import { isOnTopSaved, keepOnTop } from "./onTop";
+import { hideText, isTextHidden, withoutText } from "./privacy";
 import { assignColors } from "./scene/office";
 import { theme } from "./scene/theme";
 import { SessionBar } from "./SessionBar";
@@ -51,6 +53,8 @@ export function App() {
   const [notice, setNotice] = useState<string | null>(null);
   const [lost, setLost] = useState<Desk[]>([]);
   const [outdated, setOutdated] = useState(false);
+  const [isHidden, setIsHidden] = useState(isTextHidden);
+  const [isOnTop, setIsOnTop] = useState(isOnTopSaved);
   const now = useNow(30_000);
   const report = useCallback((error: unknown) => setNotice(String(error)), []);
 
@@ -61,6 +65,7 @@ export function App() {
     return [...own, ...terminals.filter((session) => !isOwn(session))];
   }, [own, terminals]);
   const colors = useProjectColors(sessions);
+  const shown = useMemo(() => (isHidden ? withoutText(sessions) : sessions), [sessions, isHidden]);
 
   const refresh = useCallback(async () => {
     try {
@@ -152,9 +157,19 @@ export function App() {
     return work.catch(report).then(refresh);
   };
 
-  function openPage(next: Page) {
+  function openPage(next: Page | null) {
     select(null);
     setPage(next);
+  }
+
+  function toggleOnTop() {
+    setIsOnTop(!isOnTop);
+    keepOnTop(!isOnTop).catch(report);
+  }
+
+  function toggleHidden() {
+    setIsHidden(!isHidden);
+    hideText(!isHidden).catch(report);
   }
 
   function toggleWide() {
@@ -170,6 +185,7 @@ export function App() {
   const isFull = second || (current && !current.outside && isWide);
 
   function panels() {
+    if (isHidden && !outdated) return <Covered onShow={toggleHidden} onClose={() => openPage(null)} />;
     if (outdated) return <main className="panel"><OldSessions onContinue={moveOldSessions} /></main>;
     if (current?.outside) {
       const move = () => show(moveTerminal(current, ...SIZE));
@@ -231,15 +247,14 @@ export function App() {
       <div className="notices">
         {notice && (
           <div className="notice" role="status">
-            {notice}
+            {isHidden ? "There is a message. Show text to read it." : notice}
             <button onClick={() => setNotice(null)}>Dismiss</button>
           </div>
         )}
         {lost.length > 0 && (
           <div className="notice" role="status">
             <span>
-              {lost.length === 1 ? "This session was" : `These ${lost.length} sessions were`} cut off:{" "}
-              {lost.map((desk) => desk.name ?? folderName(desk.cwd)).join(", ")}
+              {lost.length === 1 ? "This session was" : `These ${lost.length} sessions were`} cut off{!isHidden && `: ${lost.map((desk) => desk.name ?? folderName(desk.cwd)).join(", ")}`}
             </span>
             <div className="buttons">
               <button className="primary" onClick={() => settleLost(restoreSessions(...SIZE))}>Bring back</button>
@@ -249,18 +264,23 @@ export function App() {
         )}
       </div>
       <OfficeView
-        sessions={listed && sessions}
+        sessions={listed && shown}
         colors={colors}
         selected={current?.session ?? null}
+        isHidden={isHidden}
+        isOnTop={isOnTop}
         room={current || !page ? null : page.name === "library" ? "library" : "entrance"}
         onOpen={select}
         onNew={(folder) => openPage({ name: "new", folder })}
         onLibrary={() => openPage({ name: "library" })}
         onClose={() => select(null)}
+        onHide={toggleHidden}
+        onTop={toggleOnTop}
       />
       {isOpen && <div className="panels">{panels()}</div>}
       <SessionBar
-        sessions={sessions}
+        sessions={shown}
+        isHidden={isHidden}
         colors={colors}
         selected={[current, secondSession].flatMap((session) => session?.session ?? [])}
         now={now}
@@ -269,6 +289,24 @@ export function App() {
         onLibrary={() => openPage({ name: "library" })}
       />
     </div>
+  );
+}
+
+/** In place of whatever is open while text is hidden. */
+function Covered({ onShow, onClose }: { onShow: () => void; onClose: () => void }) {
+  return (
+    <main className="panel">
+      <section className="form">
+        <div className="title">
+          <h1>Text is hidden</h1>
+          <button onClick={onClose}>Close</button>
+        </div>
+        <p>Names, requests and terminals stay hidden until you show them again. The agents keep working.</p>
+        <button className="primary" onClick={onShow}>
+          Show text
+        </button>
+      </section>
+    </main>
   );
 }
 

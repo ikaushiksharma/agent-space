@@ -94,8 +94,8 @@ When the app starts a session, it owns that terminal and can show and control ev
 8. **Show the essentials:** session name, project, your latest request, current step and time in that state.
 9. **Session bar.** Every session has a numbered slot, so a number key takes you to it.
 10. **Close safely.** Agents keep working when the window closes. Stopping them is a separate, clear action. After a restart of the Mac, the app offers to bring back what was open.
-11. **All-day window.** Resizable, with "keep on top" and a switch that hides text while screen sharing.
-12. **Clean install and removal.** The app shows any change to your Claude Code settings first, and can undo it.
+11. **All day.** A menu bar item that shows who needs you and answers short requests, "keep on top" for the window, and a switch that hides names and text while screen sharing.
+12. **Clean install and removal.** The app never changes your Claude Code or Codex settings. One menu item removes it with all its files, and leaves your chats.
 
 ### The game feel
 

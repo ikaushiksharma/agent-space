@@ -10,12 +10,13 @@ interface Props {
   /** The open ones. Two while they are side by side. */
   selected: string[];
   now: number;
+  isHidden: boolean;
   onSelect: (session: string) => void;
   onNew: () => void;
   onLibrary: () => void;
 }
 
-export function SessionBar({ sessions, colors, selected, now, onSelect, onNew, onLibrary }: Props) {
+export function SessionBar({ sessions, colors, selected, now, isHidden, onSelect, onNew, onLibrary }: Props) {
   const list = useRef<HTMLUListElement>(null);
   const waiting = sessions.filter((session) => needsYou(session.status));
   // The one after the open session, so that clicking again goes on to the next.
@@ -47,7 +48,7 @@ export function SessionBar({ sessions, colors, selected, now, onSelect, onNew, o
               <button
                 className={className}
                 onClick={() => onSelect(session.session)}
-                title={`${agent ? `${agentNames[agent]} in ` : ""}${folderName(cwd)}${session.outside ? ", running in Terminal" : ""}`}
+                title={isHidden ? undefined : `${agent ? `${agentNames[agent]} in ` : ""}${folderName(cwd)}${session.outside ? ", running in Terminal" : ""}`}
               >
                 <i style={{ background: theme.colors[colors.get(cwd) ?? 0] }} />
                 <strong>{session.outside && ">_ "}{sessionName(session)}</strong>

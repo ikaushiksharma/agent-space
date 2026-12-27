@@ -7,6 +7,7 @@ import { duration, stateLabel } from "./status";
 
 interface Props {
   session: Session;
+  isHidden: boolean;
   /** The pointer, inside the office. */
   x: number;
   y: number;
@@ -16,9 +17,9 @@ const LINES = 8;
 const REFRESH_MS = 200;
 
 /** What an agent is doing, without opening it. */
-export function Peek({ session: { session, status, outside }, x, y }: Props) {
+export function Peek({ session: { session, status, outside }, isHidden, x, y }: Props) {
   const box = useRef<HTMLDivElement>(null);
-  const lines = useLastLines(outside ? null : session);
+  const lines = useLastLines(outside || isHidden ? null : session);
   const [place, setPlace] = useState({ left: x + 18, top: y + 18 });
 
   useLayoutEffect(() => {
@@ -40,7 +41,8 @@ export function Peek({ session: { session, status, outside }, x, y }: Props) {
       {status.prompt && <p>You asked: {status.prompt}</p>}
       {status.detail && <p>{status.detail}</p>}
       <Helpers helpers={status.helpers} />
-      {outside ? <p>Runs in Terminal. Click to move it here.</p> : <pre>{lines.join("\n")}</pre>}
+      {outside && <p>Runs in Terminal. Click to move it here.</p>}
+      {!outside && !isHidden && <pre>{lines.join("\n")}</pre>}
     </div>
   );
 }
