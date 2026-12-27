@@ -1,0 +1,122 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8">
+<title>Agent space sketches</title>
+<meta name="claude:search" content="Three animated concept sketches for a 2D view of AI coding agents: an outer space scene, a model studio and an abstract map. Switch between them, raise an agent's hand and open its details. Sample agents only. Also known as an agent dashboard or mission control mock-up.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600&display=swap">
+<style>
+*{box-sizing:border-box;min-width:0}
+body{margin:0;font:16px/1.5 'Instrument Sans',system-ui,sans-serif;background:var(--bg);color:var(--ink);overflow-x:clip}
+body.orbit{--bg:#14201f;--ink:#edf0e8;--soft:#a9b8b1;--card:#1e2d2b;--line:#3a4d49;--hand:#ff7a5c;--on:#1d0d08;color-scheme:dark}
+body.studio{--bg:#e9e6df;--ink:#24221e;--soft:#625d54;--card:#f7f5f0;--line:#c9c4b8;--hand:#c8321f;--on:#fff;color-scheme:light}
+body.map{--bg:#fff;--ink:#15181c;--soft:#59616b;--card:#fff;--line:#cfd5dc;--hand:#d8361f;--on:#fff;color-scheme:light}
+header,footer{padding:20px max(4vw,16px);display:flex;flex-wrap:wrap;gap:12px 28px;align-items:center;justify-content:space-between}
+h1{font-size:clamp(24px,3vw,34px);line-height:1.05;margin:0;font-weight:600;letter-spacing:-.02em}
+p{margin:0}.soft{color:var(--soft);font-size:14px}
+button{font:inherit;color:inherit;background:none;border:1px solid var(--line);border-radius:8px;min-height:44px;padding:8px 16px;cursor:pointer}
+button:focus-visible{outline:3px solid var(--hand);outline-offset:2px}
+nav,.acts{display:flex;flex-wrap:wrap;gap:8px}
+nav button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+#scene{position:relative;height:640px;overflow:hidden}
+canvas{position:absolute;inset:0;width:100%;height:100%}
+.tag{position:absolute;width:236px;transform:translateX(-50%);text-align:left;background:var(--card);border-radius:10px;padding:9px 12px;font-size:13px;line-height:1.4;min-height:0}
+.tag.up{transform:translate(-50%,-100%)}
+.tag b{display:block;font-size:14px;font-weight:600}.tag span{display:block;color:var(--soft)}
+.tag .now{color:var(--ink)}
+.tag.need{border-color:var(--hand)}.tag.need .now{color:var(--hand);font-weight:600}
+.proj{position:absolute;transform:translate(-50%,-50%);font-size:13px;font-weight:600;pointer-events:none}
+#card{position:absolute;right:20px;top:20px;width:min(340px,calc(100% - 40px));background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px;box-shadow:0 18px 40px #0003;z-index:3}
+#card h2{margin:0 0 2px;font-size:19px}#card dt{color:var(--soft);font-size:13px;margin-top:12px}#card dd{margin:0}
+#card .acts{margin-top:16px}.main{background:var(--hand);color:var(--on);border-color:var(--hand);font-weight:600}
+footer{align-items:start}footer div{flex:1 1 260px;max-width:520px}footer h2{font-size:16px;margin:0 0 4px}
+@media(max-width:899px){#scene{height:960px}.tag{width:min(236px,45vw)}.tag .ask{display:none}}
+</style></head><body class="orbit">
+<header><div><h1>Who needs me?</h1><p class="soft" id="count" aria-live="polite"></p></div>
+<nav aria-label="Visual direction"></nav>
+<div class="acts"><button id="raise">Raise a hand</button><button id="clear">Answer everyone</button></div></header>
+<main id="scene"><canvas aria-hidden="true"></canvas><div id="tags"></div><section id="card" hidden></section></main>
+<footer><div><h2>Why you might pick it</h2><p id="pro"></p></div><div><h2>What to watch for</h2><p id="con"></p></div><div><p class="soft">Sample agents, not your real sessions. Click any agent to see its details.</p></div></footer>
+<script>{
+const $=s=>document.querySelector(s),cv=$('canvas'),c=cv.getContext('2d'),T=Math.PI*2;
+const worlds={
+ orbit:{n:'Outer space',pro:'Projects become planets and sessions float around them, so grouping is obvious. It has the most atmosphere and is the most fun to leave open.',con:'It is the least literal, and slow drift means things are never in exactly the same place. A dark scene also stands out on a light desktop.'},
+ studio:{n:'Model studio',pro:'A raised arm needs no explaining. Each project is a room and each agent keeps its own desk, so you learn where to look. It shares the matte model look of your portfolio.',con:'It needs the most drawing work, and rooms get crowded beyond about four agents per project.'},
+ map:{n:'Abstract map',pro:'The quickest to read and the lightest to run. It handles many agents well and looks the most like a professional tool.',con:'It has the least personality. The raised hand becomes a symbol, not a gesture.'}};
+const A=[
+ {n:'Checkout refactor',p:0,up:1,ask:'Split the checkout page into smaller components',now:'Editing PaymentForm.tsx',m:12},
+ {n:'Flaky test fix',p:0,up:0,ask:'Find out why the login test fails on some runs',now:'Reading test logs',need:'Permission to run npm run test:e2e',on:1,m:4},
+ {n:'Pricing page',p:1,up:1,ask:'Rewrite the pricing page for small teams',now:'Drafting the plan table',need:'Monthly or yearly price shown first?',m:7},
+ {n:'Docs cleanup',p:1,up:0,ask:'Remove outdated setup steps from the docs',now:'Finished, ready to review',idle:1,m:21},
+ {n:'Invoice migration',p:2,up:1,ask:'Move invoices to the new table without downtime',now:'Running 3 helpers',need:'Permission to edit schema.sql',kids:3,m:18}];
+A.forEach(a=>{a.need??='Which approach should I take?';a.on=!!a.on;a.r=a.on?1:0});
+const P=['storefront','website','billing-api'];
+let world='orbit',W=0,H=0,narrow=false,open=null,col={};
+const esc=s=>s.replace(/[&<>"]/g,x=>'&#'+x.charCodeAt()+';');
+const centre=i=>narrow?[W/2,H*(i+.5)/3-40]:[W*(i+.5)/3,H/2];
+const spot=(a,t)=>{const[x,y]=centre(a.p),s=a.up?-1:1,d=Math.sin(t*.35+a.m);
+ if(narrow)return[x+s*Math.min(W*.25,150)+(world=='orbit'?d*6:0),y+(world=='orbit'?d*5:0)];
+ if(world=='orbit')return[x+s*62+d*14,y+s*92-a.r*4+Math.cos(t*.3+a.m)*5];
+ if(world=='studio')return[x+s*58,y+s*34];
+ return[x+s*46,y+s*66]};
+const E=(x,y,rx,ry,f)=>{c.fillStyle=f;c.beginPath();c.ellipse(x,y,rx,ry??rx,0,0,T);c.fill()};
+const poly=(pts,f)=>{c.fillStyle=f;c.beginPath();pts.forEach((p,i)=>i?c.lineTo(...p):c.moveTo(...p));c.closePath();c.fill()};
+const line=(pts,w,s)=>{c.strokeStyle=s;c.lineWidth=w;c.lineCap=c.lineJoin='round';c.beginPath();pts.forEach((p,i)=>i?c.lineTo(...p):c.moveTo(...p));c.stroke()};
+const box=(x,y,w,d,h,t,l,r)=>{poly([[x-w,y-h],[x,y-h+d],[x,y+d],[x-w,y]],l);poly([[x+w,y-h],[x,y-h+d],[x,y+d],[x+w,y]],r);poly([[x-w,y-h],[x,y-h-d],[x+w,y-h],[x,y-h+d]],t)};
+function person(x,y,s,a,t,suit){
+ const body=a.r>.5?col.hand:suit?'#dfe5dc':a.idle?'#b9b3a6':'#5d665f',skin=suit?'#f4f6ef':'#d9b79c',k=a.r,type=!a.idle&&k<.1?Math.sin(t*7+a.m)*1.6:0;
+ c.save();c.translate(x,y);c.scale(s,s);
+ line([[-9,-19],[-14,-9],[-7,-3+type]],5.5,body);
+ const wave=Math.sin(t*2.6)*3*k;
+ line([[9,-19],[14+2*k,-9-17*k],[7+8*k+wave,-3-type-41*k]],5.5,body);E(7+8*k+wave,-3-type-41*k,3.4,3.4,skin);
+ c.fillStyle=body;c.beginPath();c.roundRect(-11,-24,22,suit?30:26,9);c.fill();
+ if(suit){line([[-5,5],[-6,14]],6.5,body);line([[5,5],[6,14]],6.5,body)}
+ E(0,-33,suit?11:8.5,suit?11:8.5,skin);
+ if(suit){c.fillStyle='#22403c';c.beginPath();c.roundRect(-7,-38,14,10,5);c.fill();line([[-3,-35],[1,-35]],1.6,'#8fb5ab')}
+ else{c.fillStyle='#3b3630';c.beginPath();c.arc(0,-34.5,8.8,Math.PI,T);c.fill()}
+ c.restore()}
+const pulse=(x,y,t,a)=>{if(a.r<.1)return;const q=(t*.45)%1;c.globalAlpha=(1-q)*.6*a.r;c.strokeStyle=col.hand;c.lineWidth=2;c.beginPath();c.arc(x,y,18+q*34,0,T);c.stroke();c.globalAlpha=1};
+const kids=(a,x,y,t,f)=>{for(let i=0;i<(a.kids||0);i++){const g=t*.5+i*T/3;f(x+Math.cos(g)*38,y+Math.sin(g)*17)}};
+const stars=Array.from({length:90},(_,i)=>[(i*.618)%1,(i*.377+.13*(i%7))%1,.6+(i%4)*.35]);
+const planets=[['#c9b79a','#8f7a5f'],['#8fb0a5','#4e7268'],['#b59a9b','#735b60']];
+function draw(t){
+ c.clearRect(0,0,W,H);
+ if(world=='orbit')stars.forEach(s=>E(s[0]*W,s[1]*H,s[2],s[2],'#6f8580'));
+ P.forEach((_,i)=>{const[x,y]=centre(i);
+  if(world=='orbit'){const R=narrow?44:54,g=c.createLinearGradient(x-R,y-R,x+R,y+R);g.addColorStop(0,planets[i][0]);g.addColorStop(1,planets[i][1]);
+   c.strokeStyle='#33494a';c.lineWidth=1;c.beginPath();c.ellipse(x,y,narrow?W*.3:112,narrow?70:112,0,0,T);c.stroke();
+   E(x,y,R,R,g);c.save();c.beginPath();c.arc(x,y,R,0,T);c.clip();c.globalAlpha=.28;for(let k=0;k<4;k++)E(x+6,y-R+18+k*26,R*1.1,4+k%2*3,planets[i][k%2]);c.globalAlpha=.35;c.fillStyle='#0d1716';c.beginPath();c.arc(x,y,R+2,0,T);c.arc(x-R*.35,y-R*.35,R*1.12,0,T,true);c.fill('evenodd');c.restore()}
+  if(world=='studio'){const w=narrow?Math.min(W*.47,260):178,d=w*.52;poly([[x-w+16,y+24],[x+16,y+d+24],[x+w+16,y+24],[x+16,y-d+24]],'#d5d0c5');box(x,y,w,d,0,'#f4f1ea','#f4f1ea','#f4f1ea');poly([[x-w,y],[x,y+d],[x,y+d+12],[x-w,y+12]],'#cfc9bc');poly([[x+w,y],[x,y+d],[x,y+d+12],[x+w,y+12]],'#bdb6a7');
+   poly([[x-w,y],[x,y-d],[x,y-d-34],[x-w,y-34]],'#dedace');poly([[x+w,y],[x,y-d],[x,y-d-34],[x+w,y-34]],'#ebe7dd')}
+  if(world=='map')for(let k=4;k>0;k--){c.beginPath();for(let g=0;g<=60;g++){const q=g/60*T,r=(narrow?30:36)*k*(1+.09*Math.sin(q*3+i*2)+.05*Math.cos(q*2+i+t*.15)),px=x+Math.cos(q)*r*(narrow?1.25:1.1),py=y+Math.sin(q)*r*.92;g?c.lineTo(px,py):c.moveTo(px,py)}c.fillStyle=['#dbe5ee','#e6edf3','#f0f4f8','#f7f9fb'][k-1];c.fill()}});
+ A.forEach(a=>{a.r+=((a.on?1:0)-a.r)*.12;const[x,y]=spot(a,t);
+  if(!narrow){const[cx]=centre(a.p);line([[x,y+(a.up?-52:24)],[cx,H/2+(a.up?-1:1)*(world=='studio'?150:166)]],1,a.r>.5?col.hand:col.line)}
+  if(world=='orbit'){pulse(x,y-12,t,a);person(x,y,narrow?.95:1.05,a,t,1);kids(a,x,y-8,t,(u,v)=>{E(u,v,4.5,4.5,'#dfe5dc');E(u,v,2,2,'#22403c')})}
+  if(world=='studio'){pulse(x,y-20,t,a);person(x,y-6,1.05,a,t,0);box(x,y+10,34,15,14,'#d9cdb8','#b8aa92','#a5967d');poly([[x-9,y-7],[x+9,y-7],[x+11,y+5],[x-11,y+5]],a.idle?'#8a857b':'#3d4a49');kids(a,x+4,y+16,t,(u,v)=>{E(u,v+5,5,2,'#cdc7ba');c.fillStyle='#8b948c';c.beginPath();c.roundRect(u-3.5,v-6,7,11,3);c.fill();E(u,v-9,3.2,3.2,'#d9b79c')})}
+  if(world=='map'){const l=a.r*20;E(x,y+4,15,6,'#b9c5d0');if(l>1)line([[x,y],[x,y-l]],3,col.hand);pulse(x,y-l,t,a);E(x,y-l,17,17,a.r>.5?col.hand:a.idle?'#aab4be':'#1f3a52');
+   if(a.r>.5){for(let f=0;f<4;f++)line([[x-5.2+f*3.5,y-l+2],[x-5.2+f*3.5,y-l-7+Math.abs(f-1.4)*1.6]],2.6,'#fff');c.fillStyle='#fff';c.beginPath();c.roundRect(x-6.6,y-l-1,13.2,9,4);c.fill();line([[x+6,y-l+4],[x+9.5,y-l-1]],2.6,'#fff')}
+   else if(!a.idle){c.strokeStyle='#fff';c.lineWidth=2.4;c.beginPath();c.arc(x,y,9,t*1.6+a.m,t*1.6+a.m+4);c.stroke()}else line([[x-5,y],[x-1,y+4],[x+6,y-4]],2.4,'#fff');
+   kids(a,x,y-l,t,(u,v)=>E(u,v,4,4,'#4d728f'))}})}
+function tags(){
+ const n=A.filter(a=>a.on).length;$('#count').textContent=n?`${n} of ${A.length} agents waiting for you`:'Nobody is waiting. All agents can carry on.';
+ $('#tags').innerHTML=P.map((p,i)=>{const[x,y]=centre(i);return`<span class="proj" style="left:${x-(world=='studio'&&!narrow?112:0)}px;top:${y+(narrow?-112:world=='studio'?86:0)}px;${world=='orbit'&&!narrow?'color:#14201f':''}">${p}</span>`}).join('')+A.map((a,i)=>{const[x,y]=centre(a.p),s=a.up?-1:1;
+  const lx=narrow?x+s*W*.24:x,ly=narrow?y+52:y+s*(world=='studio'?150:166);
+  return`<button class="tag ${a.up&&!narrow?'up':''} ${a.on?'need':''}" data-i="${i}" style="left:${lx}px;top:${ly}px"><b>${esc(a.n)}</b><span class="ask">${esc(a.ask)}</span><span class="now">${esc(a.on?a.need:a.now)}</span><span>${a.on?'Waiting':a.idle?'Idle':'Working'} ${a.m} min</span></button>`}).join('')}
+function card(){const a=open,e=$('#card');e.hidden=!a;if(!a)return;
+ e.innerHTML=`<h2>${esc(a.n)}</h2><p class="soft">${P[a.p]}, ${a.on?'waiting':a.idle?'idle':'working'} for ${a.m} min</p><dl><dt>Your latest request</dt><dd>${esc(a.ask)}</dd><dt>${a.on?'What it needs from you':'What it is doing now'}</dt><dd>${esc(a.on?a.need:a.now)}</dd></dl><div class="acts"><button class="main" id="go">Go to terminal</button><button id="shut">Close</button></div><p class="soft" id="note" style="margin-top:10px"></p>`;
+ $('#shut').onclick=()=>{open=null;card()};
+ $('#go').onclick=()=>{a.on=false;tags();$('#note').textContent='In the real app, this brings that Terminal tab to the front. Here it just lowers the hand.'}}
+const still=matchMedia('(prefers-reduced-motion:reduce)');
+function paint(){if(still.matches){A.forEach(a=>a.r=a.on?1:0);draw(1)}}
+function set(w){world=w;document.body.className=w;const s=getComputedStyle(document.body);col={hand:s.getPropertyValue('--hand').trim(),line:s.getPropertyValue('--line').trim()};
+ $('#pro').textContent=worlds[w].pro;$('#con').textContent=worlds[w].con;
+ document.querySelectorAll('nav button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.w==w));tags();paint()}
+$('nav').innerHTML=Object.entries(worlds).map(([k,v])=>`<button data-w="${k}">${v.n}</button>`).join('');
+$('nav').onclick=e=>{const b=e.target.closest('button');if(b)set(b.dataset.w)};
+$('#tags').onclick=e=>{const b=e.target.closest('.tag');if(b){open=A[b.dataset.i];card()}};
+$('#raise').onclick=()=>{const q=A.filter(a=>!a.on&&!a.idle);if(q.length){q[Math.random()*q.length|0].on=true;tags();card();paint()}};
+$('#clear').onclick=()=>{A.forEach(a=>a.on=false);tags();card();paint()};
+const size=()=>{const b=$('#scene').getBoundingClientRect(),d=Math.min(devicePixelRatio||1,2);W=b.width;H=b.height;narrow=W<900;cv.width=W*d;cv.height=H*d;c.setTransform(d,0,0,d,0,0);tags();paint()};
+const ro=new ResizeObserver(size);ro.observe($('#scene'));
+const h=location.hash.slice(1);size();set(worlds[h]?h:'orbit');
+let last=0;const loop=n=>{if(!still.matches&&n-last>31){last=n;draw(n/1000)}requestAnimationFrame(loop)};requestAnimationFrame(loop);
+}</script></body></html>
