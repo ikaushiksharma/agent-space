@@ -18,6 +18,17 @@ With several sessions open:
 
 **Who it's for:** you first. Later, other developers who run several coding agents on a Mac.
 
+**What should make it worth using**
+
+Office-style agent viewers already exist, and so do full agent managers. We found none that clearly combines all of these, based on reading what they offer:
+
+1. A real Mac app that is light enough to leave open all day.
+2. The real Claude Code and Codex terminals, not a separate chat that replaces them.
+3. Approving the exact request from the office, for both agents.
+4. A calm scene where the only loud thing is an agent that needs you.
+
+If a feature doesn't support one of these four, it can wait.
+
 **Success means**
 
 - You notice and answer a waiting agent without hunting for its terminal.

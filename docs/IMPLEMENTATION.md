@@ -49,12 +49,43 @@ A small Rust program that runs separately from the window, so agents keep workin
 
 **If it crashes,** the agents stop too. Chats are saved by Claude Code and Codex, so the app offers to resume them.
 
+**Design rules for the engine**
+
+- It runs from its own copy outside the app, started by macOS itself. Otherwise an app update can make running agents lose their permission to open protected folders.
+- It never removes a connection file unless it has proved that nothing is using it. Getting this wrong leaves terminals that accept typing but do nothing.
+- "Can't tell" is never treated as "stopped". The app waits and checks again.
+- One place handles reconnecting, so the window never opens competing connections.
+
 ### Rules for using other projects
 
 - Other open-source projects are for learning: how they behave, which problems they met, and which approach worked.
 - We design and write our own code. We don't copy their files or rewrite them line by line.
-- If we ever do want a piece of someone's code, we check its licence first and keep the credit it asks for.
+- We draw our own characters, furniture and themes. We don't use another project's artwork.
 - Libraries we depend on are listed in a standard third-party licences file, as in most apps.
+
+## Design rules for the app
+
+**Agents**
+
+- Each adapter lists what its agent can do, such as "can approve in the app" or "has helpers". The interface reads that list and never checks for a name like "Claude" or "Codex".
+- When a helper needs permission, its main agent's cubicle raises the hand and shows the helper's name.
+- Event settings are added per session at start. We don't edit your global settings for office sessions.
+
+**The office**
+
+- Agents in the same project share a colour, so you can see who works together.
+- The desk screen changes with the kind of work: editing, running a command, reading or searching.
+- Idle agents leave their desk for the kitchen or sofa, so a busy office and a quiet one look different from across the room.
+- Red stays reserved for "needs you".
+- Later: a small meter for how full an agent's memory is, moving furniture, and dressing your agents.
+
+**Speed**
+
+- Every build step records memory, CPU and frame rate, and compares them with the step before.
+- The window receives only what it shows. Hidden terminals send a short summary, not their full output.
+- No constant CSS animations. They keep the graphics chip busy even when nothing changes.
+
+**What we leave out on purpose:** coins, levels, a shop, music and integrations. They add weight without helping you notice a waiting agent.
 
 ## How each job works
 
