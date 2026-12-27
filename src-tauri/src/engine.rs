@@ -14,12 +14,18 @@ use agent_engine::protocol::{Call, Command, Frame, Message, SessionId, SessionIn
 use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
 use tauri::ipc::{Channel, InvokeResponseBody, IpcResponse};
-use tauri::{AppHandle, Emitter};
 
 use crate::notify::Alerts;
 
+type Emit = Box<dyn Fn(&str, serde_json::Value) + Send + Sync>;
+
+/// The error for an engine that another version of the app left running. The window looks for it.
+pub const OUTDATED: &str = "outdated-engine";
+
 const REPLY_TIMEOUT: Duration = Duration::from_secs(10);
 const START_TIMEOUT: Duration = Duration::from_secs(5);
+/// Longer than the engine waits before it forces an agent to end.
+const STOP_TIMEOUT: Duration = Duration::from_secs(12);
 
 /// Terminal bytes for the window: one byte that says whether this is a replay, then the bytes.
 pub struct TerminalData(Vec<u8>);
@@ -52,7 +58,10 @@ struct Changed {
 pub struct Engine(Arc<Inner>);
 
 struct Inner {
-    app: AppHandle,
+    /// Sends news to the window.
+    emit: Emit,
+    /// The engine to start when none is running.
+    program: PathBuf,
     folder: PathBuf,
     connection: Mutex<Option<Connection>>,
     /// The terminals on screen.
@@ -67,9 +76,10 @@ struct Connection {
 }
 
 impl Engine {
-    pub fn new(app: AppHandle, folder: PathBuf) -> Self {
+    pub fn new(program: PathBuf, folder: PathBuf, emit: Emit) -> Self {
         Self(Arc::new(Inner {
-            app,
+            emit,
+            program,
             folder,
             connection: Mutex::default(),
             shown: Mutex::default(),
@@ -118,6 +128,16 @@ impl Engine {
     }
 
     fn connect(&self) -> Result<Connection> {
+        let (connection, version) = self.link()?;
+        if version != VERSION {
+            connection.close();
+            bail!(OUTDATED);
+        }
+        Ok(connection)
+    }
+
+    /// Connects to whichever engine is running and tells its version.
+    fn link(&self) -> Result<(Connection, u32)> {
         let stream = self.open()?;
         let waiting = Arc::new(Mutex::new(HashMap::new()));
         let mut connection = Connection { stream: stream.try_clone()?, next: 0, waiting: waiting.clone() };
@@ -131,18 +151,46 @@ impl Engine {
             waiting.lock().unwrap().clear();
             let ours = |connection: &mut Connection| Arc::ptr_eq(&connection.waiting, &waiting);
             if engine.0.connection.lock().unwrap().take_if(ours).is_some() {
-                let _ = engine.0.app.emit("engine-lost", ());
+                engine.emit("engine-lost", ());
             }
         });
-        match connection.send(Command::Hello)?.recv_timeout(REPLY_TIMEOUT)? {
-            Message::Hello { version: VERSION, .. } => Ok(connection),
-            _ => {
-                let _ = connection.stream.shutdown(std::net::Shutdown::Both);
-                bail!(
-                    "Agents started by another version of the app are still running. Stop them there, then open this one again."
-                )
+        let Message::Hello { version, .. } = connection.wait(Command::Hello)? else {
+            bail!("the engine sent an unexpected answer")
+        };
+        Ok((connection, version))
+    }
+
+    /// Ends an engine that another version of the app left running. Returns the sessions it had,
+    /// so their chats can go on in a new one.
+    pub fn retire(&self) -> Result<Vec<SessionInfo>> {
+        // Held throughout, so nothing else connects in between.
+        let current = self.0.connection.lock().unwrap();
+        ensure!(current.is_none(), "the engine is already up to date");
+        let (mut old, version) = self.link()?;
+        let mut sessions = Vec::new();
+        if version != VERSION {
+            sessions = old.sessions()?;
+            for session in &sessions {
+                old.wait(Command::Stop { session: session.session.clone() })?;
+            }
+            let deadline = Instant::now() + STOP_TIMEOUT;
+            while !old.sessions()?.is_empty() {
+                ensure!(Instant::now() < deadline, "an agent did not stop");
+                thread::sleep(Duration::from_millis(100));
             }
         }
+        old.close();
+        // An engine leaves once it has no sessions and no window.
+        let deadline = Instant::now() + START_TIMEOUT;
+        while version != VERSION && UnixStream::connect(self.0.folder.join("engine.sock")).is_ok() {
+            ensure!(Instant::now() < deadline, "the earlier engine did not stop");
+            thread::sleep(Duration::from_millis(50));
+        }
+        Ok(sessions)
+    }
+
+    fn emit(&self, event: &str, payload: impl Serialize) {
+        (self.0.emit)(event, serde_json::to_value(payload).unwrap_or_default());
     }
 
     fn open(&self) -> Result<UnixStream> {
@@ -150,7 +198,7 @@ impl Engine {
         if let Ok(stream) = UnixStream::connect(&socket) {
             return Ok(stream);
         }
-        let program = std::env::current_exe()?.with_file_name("agent-engine");
+        let program = &self.0.program;
         ensure!(program.exists(), "the engine is missing at {}", program.display());
         let mut process = Process::new(program)
             .arg(&self.0.folder)
@@ -180,11 +228,11 @@ impl Engine {
                 Ok(Message::Exited { session, code }) => {
                     self.hide(&session);
                     self.0.alerts.ended(&session);
-                    let _ = self.0.app.emit("session-exited", Exited { session, code });
+                    self.emit("session-exited", Exited { session, code });
                 }
                 Ok(Message::Status { session, status }) => {
                     self.0.alerts.update(&session, &status, false);
-                    let _ = self.0.app.emit("session-status", Changed { session, status });
+                    self.emit("session-status", Changed { session, status });
                 }
                 Ok(Message::Lagged { session }) => {
                     // Asking waits for a reply that this thread has to read, so ask from another one.
@@ -192,7 +240,7 @@ impl Engine {
                     thread::spawn(move || {
                         let _ = engine.ask(Command::Attach { session });
                         // News may have been dropped as well, so the window lists everything again.
-                        let _ = engine.0.app.emit("engine-lagged", ());
+                        engine.emit("engine-lagged", ());
                     });
                 }
                 Ok(
@@ -218,11 +266,77 @@ impl Engine {
 }
 
 impl Connection {
+    fn wait(&mut self, command: Command) -> Result<Message> {
+        match self.send(command)?.recv_timeout(REPLY_TIMEOUT).context("the engine did not answer")? {
+            Message::Error { message, .. } => bail!(message),
+            message => Ok(message),
+        }
+    }
+
+    fn sessions(&mut self) -> Result<Vec<SessionInfo>> {
+        match self.wait(Command::List)? {
+            Message::Sessions { sessions, .. } => Ok(sessions),
+            _ => bail!("the engine sent an unexpected answer"),
+        }
+    }
+
+    fn close(&self) {
+        let _ = self.stream.shutdown(std::net::Shutdown::Both);
+    }
+
     fn send(&mut self, command: Command) -> Result<std::sync::mpsc::Receiver<Message>> {
         self.next += 1;
         let (sender, reply) = channel();
         self.waiting.lock().unwrap().insert(self.next, sender);
         Frame::json(&Call { id: self.next, command }).write(&mut self.stream)?;
         Ok(reply)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use agent_engine::protocol::StartOptions;
+
+    use super::*;
+
+    /// Needs the engine of an earlier version, so it only runs when asked:
+    /// `OLD_ENGINE=<program> NEW_ENGINE=<program> cargo test -p agent-space -- --ignored`
+    #[test]
+    #[ignore]
+    fn an_earlier_engine_is_replaced() {
+        let program = |name| PathBuf::from(std::env::var_os(name).expect(name));
+        let folder = std::env::temp_dir().join(format!("as-retire-{}", std::process::id()));
+        let mut old = Process::new(program("OLD_ENGINE")).arg(&folder).spawn().unwrap();
+        let engine = Engine::new(program("NEW_ENGINE"), folder.clone(), Box::new(|_, _| {}));
+        let deadline = Instant::now() + START_TIMEOUT;
+        while !folder.join("engine.sock").exists() {
+            assert!(Instant::now() < deadline);
+            thread::sleep(Duration::from_millis(20));
+        }
+        thread::sleep(Duration::from_millis(100));
+
+        let options = StartOptions {
+            session: "mine".into(),
+            cwd: "/".into(),
+            argv: vec!["/bin/cat".into()],
+            agent: None,
+            cols: 80,
+            rows: 24,
+        };
+        let (mut window, version) = engine.link().unwrap();
+        assert!(version < VERSION);
+        window.wait(Command::Start(options.clone())).unwrap();
+        window.close();
+
+        assert_eq!(engine.list().unwrap_err().to_string(), OUTDATED);
+        let sessions = engine.retire().unwrap();
+        assert_eq!((sessions.len(), sessions[0].session.as_str(), sessions[0].cwd.as_str()), (1, "mine", "/"));
+        assert!(old.wait().unwrap().success(), "the earlier engine should have left by itself");
+        assert!(engine.list().unwrap().is_empty());
+        engine.ask(Command::Start(options)).unwrap();
+        assert_eq!(engine.list().unwrap().len(), 1);
+        assert!(engine.retire().is_err(), "an engine of this version must never be stopped");
+        engine.ask(Command::Stop { session: "mine".into() }).unwrap();
+        let _ = std::fs::remove_dir_all(folder);
     }
 }

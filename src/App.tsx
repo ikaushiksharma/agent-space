@@ -3,17 +3,20 @@ import { useCallback, useEffect, useState } from "react";
 import {
   type Answer,
   answerRequest,
+  continueSessions,
   listSessions,
   onEngineLagged,
   onEngineLost,
   onOpenSession,
   onSessionExited,
   onSessionStatus,
+  OUTDATED_ENGINE,
   type Session,
   startSession,
   stopSession,
 } from "./engine";
 import { NewSession } from "./NewSession";
+import { OldSessions } from "./OldSessions";
 import { RequestCard } from "./RequestCard";
 import { duration, folderName, needsYou, sessionName, stateLabel } from "./status";
 import { TerminalView } from "./TerminalView";
@@ -24,13 +27,14 @@ export function App() {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const [outdated, setOutdated] = useState(false);
   const now = useNow(30_000);
 
   const refresh = useCallback(
     () =>
       listSessions()
         .then(setSessions)
-        .catch((error) => setNotice(String(error))),
+        .catch((error) => (error === OUTDATED_ENGINE ? setOutdated(true) : setNotice(String(error)))),
     [],
   );
 
@@ -78,6 +82,17 @@ export function App() {
     }
   }
 
+  async function moveOldSessions() {
+    try {
+      await continueSessions(100, 30);
+      setOutdated(false);
+      setNotice(null);
+    } catch (error) {
+      setNotice(String(error));
+    }
+    await refresh();
+  }
+
   const answer = (session: string, request: number, choice: Answer) =>
     answerRequest(session, request, choice).catch((error) => setNotice(String(error)));
 
@@ -113,7 +128,9 @@ export function App() {
             <button onClick={() => setNotice(null)}>Dismiss</button>
           </p>
         )}
-        {current ? (
+        {outdated ? (
+          <OldSessions onContinue={moveOldSessions} />
+        ) : current ? (
           <>
             <header>
               <div>

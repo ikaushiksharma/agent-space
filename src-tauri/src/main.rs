@@ -2,7 +2,7 @@ mod commands;
 mod engine;
 mod notify;
 
-use tauri::{Manager, RunEvent, WindowEvent};
+use tauri::{Emitter, Manager, RunEvent, WindowEvent};
 
 fn main() {
     let app = tauri::Builder::default()
@@ -13,7 +13,12 @@ fn main() {
                 Some(folder) => folder.into(),
                 None => app.path().app_data_dir()?,
             };
-            app.manage(engine::Engine::new(app.handle().clone(), folder));
+            let program = std::env::current_exe()?.with_file_name("agent-engine");
+            let window = app.handle().clone();
+            let emit = move |event: &str, payload| {
+                let _ = window.emit(event, payload);
+            };
+            app.manage(engine::Engine::new(program, folder, Box::new(emit)));
             notify::start(app.handle());
             Ok(())
         })
@@ -27,6 +32,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             commands::list_sessions,
             commands::start_session,
+            commands::continue_sessions,
             commands::attach_session,
             commands::detach_session,
             commands::send_input,

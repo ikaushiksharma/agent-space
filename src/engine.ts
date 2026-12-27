@@ -47,6 +47,12 @@ export const listSessions = () => invoke<Session[]>("list_sessions");
 export const startSession = (cwd: string, task: string, cols: number, rows: number) =>
   invoke<string>("start_session", { cwd, task, cols, rows });
 
+/** The error when agents still run in the engine of an earlier version of the app. */
+export const OUTDATED_ENGINE = "outdated-engine";
+
+/** Restarts those agents in this version, with the same chats. */
+export const continueSessions = (cols: number, rows: number) => invoke<void>("continue_sessions", { cols, rows });
+
 export const stopSession = (session: string) => invoke<void>("stop_session", { session });
 
 export const answerRequest = (session: string, request: number, answer: Answer) =>

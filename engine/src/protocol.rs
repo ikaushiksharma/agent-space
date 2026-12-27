@@ -80,6 +80,8 @@ pub struct SessionInfo {
     pub cwd: String,
     pub agent: Option<Agent>,
     pub pid: Option<u32>,
+    /// Missing from version 1, whose sessions a newer app still has to list.
+    #[serde(default)]
     pub status: Status,
 }
 

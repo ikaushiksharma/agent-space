@@ -36,17 +36,33 @@ pub async fn start_session(
     rows: u16,
 ) -> Reply<String> {
     let session = Uuid::new_v4().to_string();
-    let mut argv = vec!["claude".into(), "--session-id".into(), session.clone()];
+    let mut arguments = vec!["--session-id".into(), session.clone()];
     if !task.trim().is_empty() {
         // After `--`, a task that starts with a dash is still a task.
-        argv.extend(["--".into(), task.trim().into()]);
+        arguments.extend(["--".into(), task.trim().into()]);
     }
-    ask(
-        &engine,
-        Command::Start(StartOptions { session: session.clone(), cwd, argv, agent: Some(Agent::Claude), cols, rows }),
-    )
-    .await?;
+    ask(&engine, claude(session.clone(), cwd, arguments, cols, rows)).await?;
     Ok(session)
+}
+
+/// Moves agents from an earlier version's engine to a new one, with the same chats.
+#[tauri::command]
+pub async fn continue_sessions(engine: State<'_, Engine>, cols: u16, rows: u16) -> Reply<()> {
+    let old = engine.inner().clone();
+    let sessions = async_runtime::spawn_blocking(move || old.retire())
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| format!("{error:#}"))?;
+    for SessionInfo { session, cwd, .. } in sessions {
+        let arguments = vec!["--resume".into(), session.clone()];
+        ask(&engine, claude(session, cwd, arguments, cols, rows)).await?;
+    }
+    Ok(())
+}
+
+fn claude(session: String, cwd: String, arguments: Vec<String>, cols: u16, rows: u16) -> Command {
+    let argv = [vec!["claude".into()], arguments].concat();
+    Command::Start(StartOptions { session, cwd, argv, agent: Some(Agent::Claude), cols, rows })
 }
 
 #[tauri::command]
