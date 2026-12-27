@@ -1,109 +1,8 @@
 // Our own furniture, rooms and people, built from simple shapes.
 import * as THREE from "three";
 
+import { Builder, type Color, CREAM, DARK_WOOD, INK, NEED, PAPER, SKY, skin, WOOD } from "./builder";
 import { PITCH, projectColors, rooms, studio } from "./layout";
-
-export const INK = "#2c2a33";
-const NEED = "#cf3a26";
-const CREAM = "#f6efe2";
-const WOOD = "#caa27a";
-const DARK_WOOD = "#8d6a4c";
-const PAPER = "#fffdf8";
-const SLAB = "#b9a88f";
-const RIM = "#d8cab2";
-
-type Color = string;
-
-const shades = new THREE.DataTexture(new Uint8Array([120, 190, 255]), 3, 1, THREE.RedFormat);
-shades.minFilter = shades.magFilter = THREE.NearestFilter;
-shades.needsUpdate = true;
-
-const SKY = "#bfe0e4";
-const NIGHT_SKY = "#33457a";
-
-let isNight = false;
-const materials = new Map<Color, THREE.Material>();
-
-/** Everything built after this belongs to the day or the night. */
-export function setNight(night: boolean) {
-  isNight = night;
-  materials.clear();
-}
-
-function material(color: Color) {
-  let found = materials.get(color);
-  const seen = isNight && color === SKY ? NIGHT_SKY : color;
-  if (!found) materials.set(color, (found = new THREE.MeshToonMaterial({ color: seen, gradientMap: shades })));
-  return found;
-}
-
-const cube = new THREE.BoxGeometry(1, 1, 1);
-
-/** Adds shapes to a group. Boxes and cylinders stand on their `y`. */
-class Builder {
-  constructor(readonly group: THREE.Object3D = new THREE.Group()) {}
-
-  add(geometry: THREE.BufferGeometry, color: Color, x: number, y: number, z: number) {
-    const mesh = new THREE.Mesh(geometry, material(color));
-    mesh.position.set(x, y, z);
-    mesh.castShadow = mesh.receiveShadow = true;
-    this.group.add(mesh);
-    return mesh;
-  }
-  box(color: Color, w: number, h: number, d: number, x: number, y: number, z: number) {
-    const mesh = this.add(cube, color, x, y + h / 2, z);
-    mesh.scale.set(w, h, d);
-    return mesh;
-  }
-  ball(color: Color, radius: number, x: number, y: number, z: number) {
-    return this.add(new THREE.SphereGeometry(radius, 14, 10), color, x, y, z);
-  }
-  can(color: Color, radius: number, h: number, x: number, y: number, z: number, top = radius) {
-    return this.add(new THREE.CylinderGeometry(top, radius, h, 14), color, x, y + h / 2, z);
-  }
-  pill(color: Color, radius: number, length: number, x: number, y: number, z: number) {
-    return this.add(new THREE.CapsuleGeometry(radius, length, 4, 10), color, x, y, z);
-  }
-  part(x: number, y: number, z: number) {
-    const group = new THREE.Group();
-    group.position.set(x, y, z);
-    this.group.add(group);
-    return new Builder(group);
-  }
-  wall(w: number, d: number, x: number, z: number, h: number) {
-    this.box(CREAM, w, h, d, x, 0, z);
-    this.box(INK, w + 0.04, 0.14, d + 0.04, x, h, z);
-  }
-  /** A wall along the corridor with an opening. */
-  wallWithDoor(from: number, to: number, door: number, z: number, h: number) {
-    const [left, right] = [door - 1.1 - from, to - door - 1.1];
-    this.wall(left, 0.3, from + left / 2, z, h);
-    this.wall(right, 0.3, to - right / 2, z, h);
-  }
-  floor(color: Color, [x1, x2]: number[], [z1, z2]: number[], tiles?: Color) {
-    const [width, depth] = [x2! - x1!, z2! - z1!];
-    this.box(color, width, 0.04, depth, (x1! + x2!) / 2, 0, (z1! + z2!) / 2);
-    if (tiles) {
-      for (let x = x1! + 1; x < x2! - 0.4; x += 2)
-        for (let z = z1! + 0.7 + (((x - x1! - 1) % 4) / 2); z < z2! - 0.4; z += 2) this.box(tiles, 1, 0.02, 1, x, 0.04, z);
-      return;
-    }
-    const line = `#${new THREE.Color(color).multiplyScalar(0.9).getHexString()}`;
-    for (let z = z1! + 1.5; z < z2! - 0.2; z += 1.5) this.box(line, width - 0.3, 0.02, 0.12, (x1! + x2!) / 2, 0.04, z);
-  }
-  slab(x1: number, x2: number, z1: number, z2: number) {
-    this.box(SLAB, x2 - x1, 1.2, z2 - z1, (x1 + x2) / 2, -1.35, (z1 + z2) / 2);
-  }
-  /** Reaches under the floor, so no gap shows between them. */
-  rim(x1: number, x2: number, z1: number, z2: number) {
-    this.box(RIM, x2 - x1, 0.14, z2 - z1, (x1 + x2) / 2, -0.15, (z1 + z2) / 2);
-  }
-  plant(x: number, z: number) {
-    this.can("#b8694a", 0.34, 0.6, x, 0, z, 0.44);
-    this.ball("#5f8a5a", 0.62, x, 1.15, z);
-    this.ball("#7ba56d", 0.4, x + 0.25, 1.65, z + 0.1);
-  }
-}
 
 export function studioRoom(color: { floor: Color; cloth: Color }) {
   const b = new Builder();
@@ -128,6 +27,22 @@ export function studioRoom(color: { floor: Color; cloth: Color }) {
     if (index === 1) desk.box(PAPER, 0.4, 0.18, 0.5, -0.4, 1.11, -0.8);
   });
   b.plant(10.2, -2.9);
+  skin.studio?.(b);
+  return b.group;
+}
+
+/** Small lights on a string along the back wall. The two pictures take turns. */
+export function lights(picture: number) {
+  const b = new Builder();
+  const { colors, size = 0.12 } = skin.lights!;
+  for (let index = 0; index < 14; index++) {
+    const [x, hang] = [0.4 + index * 0.785, [0, 0.13, 0.17, 0.13][index % 4]!];
+    const color = new THREE.Color(colors[index % colors.length]).multiplyScalar((index + picture) % 2 ? 1 : 0.62);
+    b.box("#5b5464", 0.8, 0.04, 0.04, x, 2.86 - hang, -10.8);
+    const bulb = b.ball(INK, size, x, 2.76 - hang, -10.72);
+    bulb.material = new THREE.MeshBasicMaterial({ color });
+    bulb.castShadow = false;
+  }
   return b.group;
 }
 
@@ -172,6 +87,7 @@ export function divider() {
 export function outerWall() {
   const b = new Builder();
   b.wall(0.4, 22.6, -0.2, 0, 3);
+  skin.outerWall?.(b);
   return b.group;
 }
 
@@ -277,6 +193,7 @@ export function entrance() {
   b.box("#5a5866", 0.1, 0.5, 0.8, 27.9, 1.22, 4.5);
   b.box("#a5563f", 2.4, 0.03, 1.5, 30.6, 0.05, 10);
   b.plant(32.2, 3.3);
+  skin.entrance?.(b);
   return b.group;
 }
 
@@ -286,6 +203,7 @@ export function doorFrame() {
   b.box("#a5563f", 2.8, 0.24, 0.26, 30.6, 2.9, 11.1);
   const leaf = b.box("#c98b5f", 0.12, 2.75, 1.7, 29.4, 0.05, 11.95);
   leaf.rotation.y = 0.15;
+  skin.door?.(b);
   return b.group;
 }
 
@@ -339,6 +257,8 @@ export function person(pose: Pose, frame: number, look: (typeof looks)[number], 
   const cap = head.add(new THREE.SphereGeometry(0.52, 14, 8, 0, Math.PI * 2, 0, Math.PI * 0.52), look.hair, 0, 0.3, -0.06);
   cap.rotation.x = -0.55;
   for (const x of [-0.17, 0.17]) head.box(INK, 0.09, 0.14, 0.06, x, 0.2, 0.43);
+
+  skin.hat?.(head, cloth);
 
   const limb = (color: Color, radius: number, length: number, x: number, y: number) => {
     const part = body.part(x, y, 0);
@@ -439,8 +359,7 @@ export const plants = {
     const b = new Builder();
     b.can(INK, 0.22, 0.14, 0, 0, 0);
     b.can(INK, 0.08, 2.1, 0, 0, 0);
-    const light = b.box("#fff1c4", 0.44, 0.5, 0.44, 0, 2.1, 0);
-    if (isNight) light.material = new THREE.MeshBasicMaterial({ color: "#ffd98a" });
+    b.shine(b.box("#fff1c4", 0.44, 0.5, 0.44, 0, 2.1, 0), "#ffd98a");
     b.box(INK, 0.6, 0.12, 0.6, 0, 2.6, 0);
     return b.group;
   },

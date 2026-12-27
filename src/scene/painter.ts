@@ -1,9 +1,7 @@
 // Draws the office at its own small size. The window enlarges it, so this stays cheap.
 import { night } from "../appearance";
 import { type Office, type Person } from "./office";
-import { image, type Pose, theme } from "./theme";
-
-type SpriteName = keyof typeof theme.sprites;
+import { image, type Pose, skin, theme } from "./theme";
 
 export interface Point {
   x: number;
@@ -40,6 +38,7 @@ export function bounds(office: Office) {
 const MAX_ROBOTS = 4;
 /** Half as wide as the shadow under each thing in the garden. The rest are small. */
 const gardenShadows: Record<string, number> = { tree: 14, "tree-small": 10, bush: 9, bench: 13, lamp: 4 };
+const lampLight = { reach: 26, color: "255 214 130" };
 
 /** Helpers stand beside their agent's desk, two by two. */
 export function robotPlaces({ agent, studio, desk, leaving }: Person) {
@@ -76,7 +75,9 @@ export class Painter {
       const x = index * theme.pitch;
       const isHere = (person: Person) => person.z < -2 && Math.floor(person.x / theme.pitch) === index;
       if (index) this.sprite("divider", x);
-      this.sprite(`studio-${studio ? studio.color : "free"}` as SpriteName, x);
+      this.sprite(`studio-${studio ? studio.color : "free"}`, x);
+      // They take turns only in pictures that are drawn anyway.
+      this.sprite(`lights-${(tick >> 3) % 2}`, x);
       const owners = people.filter((person) => person.studio === index);
       for (const person of owners) this.screen(person, x);
       const robots = owners.flatMap((person) =>
@@ -96,11 +97,11 @@ export class Painter {
     this.sprite("building-end", office.studios.length * theme.pitch);
     this.sorted(people.filter(({ z }) => Math.abs(z) <= 2).map(this.person));
     for (const [name, room] of Object.entries(theme.rooms)) {
-      this.sprite(name as SpriteName);
+      this.sprite(name);
       const loose = theme.loose.filter((item) => item.room === name);
       const isHere = ({ x, z }: Person) => z > 2 && x >= room.x[0]! && x < room.x[1]!;
       this.sorted([
-        ...loose.map(({ sprite, x, z }) => ({ x, z, draw: () => this.sprite(sprite as SpriteName) })),
+        ...loose.map(({ sprite, x, z }) => ({ x, z, draw: () => this.sprite(sprite) })),
         ...people.filter(isHere).map(this.person),
       ]);
     }
@@ -122,29 +123,28 @@ export class Painter {
     context.restore();
 
     const { path, every, fixed, end } = theme.garden;
-    for (let step = 0; step < path.count; step++) this.sprite("stone", path.x, path.from + step * path.step, theme.ground);
+    for (let step = 0; step < path.count; step++) this.outside("stone", path.x, path.from + step * path.step);
     const last = office.studios.length * theme.pitch;
     const things = [
       ...office.studios.flatMap((_, index) => every.map((thing) => ({ ...thing, x: thing.x + index * theme.pitch }))),
       ...fixed.filter((thing) => thing.z > 12 || thing.x < 0 || thing.x > last),
       ...end.map((thing) => ({ ...thing, x: thing.x + last })),
+      ...skin.extras,
     ];
     // All of it is beside the building, so nothing here can hide a room.
-    this.sorted(
-      things.map(({ sprite, x, z }) => ({
-        x,
-        z,
-        draw: () => {
-          const foot = project(x, z, theme.ground);
-          const [size, isLamp] = [gardenShadows[sprite] ?? 6, sprite === "lamp"];
-          if (isLamp && night.matches) {
-            for (const reach of [26, 17]) this.oval(foot, reach, "rgb(255 214 130 / 0.1)");
-          }
-          this.oval({ x: foot.x + size / 2, y: foot.y }, size, "rgb(30 40 45 / 0.2)");
-          this.sprite(sprite as SpriteName, x, z, theme.ground);
-        },
-      })),
-    );
+    this.sorted(things.map(({ sprite, x, z }) => ({ x, z, draw: () => this.outside(sprite, x, z) })));
+  }
+
+  /** Something on the lawn, with its shadow and, at night, its light. */
+  private outside(sprite: string, x: number, z: number) {
+    const foot = project(x, z, theme.ground);
+    const size = skin.shadows[sprite] ?? gardenShadows[sprite] ?? 0;
+    const glow = skin.glow[sprite] ?? (sprite === "lamp" ? lampLight : undefined);
+    if (glow && night.matches) {
+      for (const reach of [glow.reach, Math.round(glow.reach * 0.65)]) this.oval(foot, reach, `rgb(${glow.color} / 0.1)`);
+    }
+    if (size) this.oval({ x: foot.x + size / 2, y: foot.y }, size, "rgb(30 40 45 / 0.2)");
+    this.sprite(sprite, x, z, theme.ground);
   }
 
   private lawn?: { image: HTMLImageElement; pattern: CanvasPattern };
@@ -233,13 +233,15 @@ export class Painter {
       : agent.state === "working" ? `work-${(this.tick >> 3) % 3}`
       : agent.state === "failed" ? "failed"
       : undefined;
-    if (state) this.sprite(`screen-${desk}-${state}` as SpriteName, x);
+    if (state) this.sprite(`screen-${desk}-${state}`, x);
   }
 
-  private sprite(name: SpriteName, x = 0, z = 0, height = 0) {
-    const picture = image("office", this.onImage);
+  /** Not every theme has everything, such as lights on the walls. */
+  private sprite(name: string, x = 0, z = 0, height = 0) {
+    const place = skin.sprites[name];
+    const picture = place && image("office", this.onImage);
     if (!picture) return;
-    const [left, top, w, h, dx, dy] = theme.sprites[name] as [number, number, number, number, number, number];
+    const [left, top, w, h, dx, dy] = place as [number, number, number, number, number, number];
     const at = project(x, z, height);
     // One studio is a whole number of pixels, so rounding never opens a seam.
     const [toX, toY] = [Math.round(at.x) + dx + this.origin.x, Math.round(at.y) + dy + this.origin.y];

@@ -40,7 +40,7 @@ If a feature doesn't support one of these four, it can wait.
 | Topic | Decision |
 |---|---|
 | Look | A pixel-art office with rooms, a bit gamified, in our own style. Matte comes later |
-| Themes | Supported from the start, one shipped in version one |
+| Themes | Supported from the start. Six to choose from: Garden, Christmas, Halloween, Diwali, Blossom and Beach |
 | Sessions | Start them in the office for full control |
 | Desk | One desk is one session, in its project's studio |
 | Raises a hand | Needs permission, or asked a question |
@@ -142,11 +142,13 @@ An agent that needs you stays at its desk, turns red and raises its hand. It nev
 
 ### How themes work
 
-A theme is a pack of images plus a small settings file with colours, fonts and positions. It covers the rooms, a desk, the agent in every state, the helper robot and the interface colours. Layout, terminals, replies and alerts are the same in every theme.
+A theme is a pack of images plus a small file that says where each one goes. It changes the garden, the plants and decorations, the lights on the walls and what people wear. The rooms, everyone's place, the interface colours, terminals, replies and alerts are the same in every theme. Red clothes and red screens always mean that an agent needs you, so no theme uses red for anything large.
 
-Themes are modelled in 3D, then saved as images while building the app. The app only shows images, so no 3D engine runs all day. Only the active theme is loaded.
+You choose the theme next to the light and dark button. It changes at once and is remembered. Every theme has a light and a dark version.
 
-Possible later themes: matte model office, blocky office, space station.
+Themes are modelled in 3D, then saved as images while building the app. The app only shows images, so no 3D engine runs all day. Only the active theme is loaded, and nothing in it moves on its own, so a theme costs no extra memory or CPU.
+
+Possible later themes: matte model office, blocky office, space station. These change the building itself, so they need more than a new pack of decorations.
 
 ## Technology
 

@@ -2,7 +2,7 @@
 
 A Mac app that shows your coding agents at work in a small pixel office, and lets you answer them from there.
 
-**Status:** early. The app runs real Claude Code and Codex sessions in a pixel-art office. Working agents sit in their project's studio, finished ones wait in the review room and free ones are in the kitchen. An agent that needs you raises its hand, and you can allow or deny from there. Older chats continue from the library, and Claude sessions that run in Terminal appear in the office and can be moved in. An item in the Mac's menu bar shows who needs you and takes short answers. Names and text can be hidden while you share your screen. See the [requirements](docs/PRD.md) and the [implementation plan](docs/IMPLEMENTATION.md).
+**Status:** early. The app runs real Claude Code and Codex sessions in a pixel-art office. Working agents sit in their project's studio, finished ones wait in the review room and free ones are in the kitchen. An agent that needs you raises its hand, and you can allow or deny from there. Older chats continue from the library, and Claude sessions that run in Terminal appear in the office and can be moved in. An item in the Mac's menu bar shows who needs you and takes short answers. Names and text can be hidden while you share your screen. The office comes in six themes: Garden, Christmas, Halloween, Diwali, Blossom and Beach. See the [requirements](docs/PRD.md) and the [implementation plan](docs/IMPLEMENTATION.md).
 
 ## Run it
 
@@ -13,6 +13,7 @@ npm install
 npm run dev      # with live reload
 npm run build    # the app, in target/release/bundle/macos
 npm run check    # types, formatting, lint and tests
+npm run theme    # draws the themes' images again, needs Google Chrome
 ```
 
 ## How it works
@@ -24,6 +25,7 @@ window (React, xterm.js) ── Rust app ── private socket ── engine ─
 - **`engine/`** is a small background program that owns the terminals. Agents keep working when the window closes.
 - **`src-tauri/`** connects the window to the engine and starts it when needed.
 - **`src/`** is the window.
+- **`themes/`** holds the images of each theme. **`theme-studio/`** draws them, and `skins.ts` there is where a theme is described.
 - **`sketches/`** are clickable design ideas with sample agents.
 - **`probes/`** are checks against the real Claude Code and Codex.
 

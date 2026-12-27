@@ -141,7 +141,9 @@ The relay passes everything on unchanged and reads along. Allow and Deny are sen
 
 ### How the office is drawn
 
-- `npm run theme` models the rooms and people in 3D, once, and saves them as small images. The app only shows those images.
+- `npm run theme` models the rooms and people in 3D, once, and saves them as small images. The app only shows those images. `npm run theme christmas` draws one theme.
+- All themes share `themes/layout.json`, so agents keep their places when the theme changes. What differs is described in `theme-studio/skins.ts`: lawn, plants, wall lights, hats, and extra things in the garden. A new theme is one more entry there.
+- A theme's images are about 1 MB on disk. Only the chosen one is loaded, and its wall lights only change in pictures that are drawn anyway. Diwali doesn't change how people look, so it uses Garden's images of them.
 - Every image exists for day and night, with the same shapes. Only the set in use is loaded. The window's colours follow `prefers-color-scheme`, which the app sets for the whole window.
 - The office is drawn at its own small size and enlarged in whole steps, so pixels stay sharp and drawing stays cheap.
 - It is drawn from far to near, room by room, so walls and tables hide people correctly.
@@ -240,8 +242,8 @@ agent-space/
       office.ts    who sits where, and how they walk there
       painter.ts   draws the rooms and people
       scene.ts     camera, names, pointer, and when to draw
-      theme.ts     loads the theme
-  themes/pixel/  images, theme.json and theme.css
+      theme.ts     loads the chosen theme
+  themes/        layout.json, theme.css, and one folder of images and skin.json per theme
   theme-studio/  3D models that produce the theme images
   probes/        checks against real Claude Code and Codex
 ```
@@ -282,7 +284,12 @@ Each step ends with something you can use, and with a check that must pass.
 - **Passes when** the PRD's "version one is done when" list is true.
 - **Result, 28 December 2026:** everything is built. A test copy of the app, with its own identity, showed a waiting agent in the menu, allowed its request, kept the agent running after quitting, and then removed itself with all its files. macOS would ask before agents open Documents, Desktop or Downloads, and doesn't refuse. The two weeks of real use are still to come.
 
+### Themes
+- Christmas, Halloween, Diwali, Blossom and Beach next to Garden, and a menu to choose one.
+- **Passes when** changing the theme moves nobody, loads only that theme, and costs no more than before.
+- **Result, 28 December 2026:** passes. With six agents in the dark, the version before, Garden, Christmas and Diwali all used 3.2 to 3.5% of one core and 154 to 182 MB when measured side by side.
+
 ### After version one
-Second theme, handover between agents, separate worktrees, a third agent, voice, open-source release.
+Handover between agents, separate worktrees, a third agent, voice, open-source release.
 
 **Why Claude comes before Codex, and the office comes fourth:** the sessions are the risky part. If they don't feel as good as Terminal, no scene will save the app.

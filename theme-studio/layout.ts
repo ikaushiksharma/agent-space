@@ -82,7 +82,7 @@ export const rooms = {
     ] as Spot[],
   },
   library: { name: "Library", x: [20, 26.5], door: 23.2, aisle: 4, label: [23.2, 10.3], spots: [] as Spot[] },
-  entrance: { name: "Front door", x: [26.5, 33], door: 30.6, aisle: 4, label: [30.2, 5.6], spots: [] as Spot[] },
+  entrance: { name: "Front door", x: [26.5, 33], door: 30.6, aisle: 4, label: [30.7, 4.8], spots: [] as Spot[] },
 };
 
 /** New agents appear here and leaving ones disappear. */

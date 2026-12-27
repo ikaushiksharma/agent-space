@@ -116,7 +116,7 @@ export class Scene {
     this.redraw();
   }
 
-  private redraw() {
+  redraw() {
     cancelAnimationFrame(this.request);
     this.request = requestAnimationFrame((now) => this.draw(now));
   }

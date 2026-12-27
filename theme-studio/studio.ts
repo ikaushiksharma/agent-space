@@ -1,8 +1,10 @@
 // Turns the models into the theme's images. Runs in a browser, only when the theme changes.
 import * as THREE from "three";
 
+import { setLook } from "./builder";
 import { camera as toCamera, garden, ground, outside, PITCH, projectColors, rooms, SCALE, studio, view } from "./layout";
 import * as models from "./models";
+import { type Skin, skins } from "./skins";
 
 const SIZE = 1024;
 const FAR = 140;
@@ -31,17 +33,17 @@ scene.add(sun);
 
 /** Every image is made once for each. The night's file names start with `night-`. */
 const lights = [
-  { prefix: "", sky: "#fff8ec", ground: "#b9a58c", ambient: 1.75, sun: "#fff0d6", direct: 2.1, people: 1, grass: ["#b9cb97", "#b1c48f", "#a3b883", "#f3ead2"] },
-  { prefix: "night-", sky: "#c3c4ee", ground: "#5b5378", ambient: 0.72, sun: "#dcd2f0", direct: 0.62, people: 1.7, grass: ["#26343a", "#233036", "#2f4144", "#51606a"] },
+  { prefix: "", sky: "#fff8ec", ground: "#b9a58c", ambient: 1.75, sun: "#fff0d6", direct: 2.1, people: 1 },
+  { prefix: "night-", sky: "#c3c4ee", ground: "#5b5378", ambient: 0.72, sun: "#dcd2f0", direct: 0.62, people: 1.7 },
 ];
 
-function light({ prefix, ...now }: (typeof lights)[number]) {
+function light(skin: Skin, { prefix, ...now }: (typeof lights)[number]) {
   sky.color.set(now.sky);
   sky.groundColor.set(now.ground);
   sky.intensity = now.ambient;
   sun.color.set(now.sun);
   sun.intensity = now.direct;
-  models.setNight(prefix !== "");
+  setLook(skin, prefix !== "");
 }
 
 const nearest = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter };
@@ -199,11 +201,20 @@ const moved = (object: THREE.Object3D, x: number) => {
   return object;
 };
 
+/** Where the entrance shows something special for the theme. */
+const FEATURE = { x: 31.8, z: 8.6 };
+
+function placed(build: () => THREE.Object3D) {
+  const object = build();
+  object.position.set(FEATURE.x, 0, FEATURE.z);
+  return object;
+}
+
 /**
  * A piece of lawn that repeats without a seam: mown stripes along the corridor, and a few tufts and
  * flowers. One stripe is as high as one studio goes down, and an even number of them has to fit.
  */
-function lawn([light, dark, tuft, flower]: string[]) {
+function lawn([light, dark, tuft, flower]: string[], flowers: number) {
   const [width, height] = [view.x[0]! * PITCH * 4, view.x[1]! * PITCH * 6].map(Math.round) as [number, number];
   const { made, context } = canvas(width, height);
   const drop = height / 6;
@@ -216,16 +227,18 @@ function lawn([light, dark, tuft, flower]: string[]) {
     }
   }
   // Spread by the golden ratio, so they look random but never crowd.
-  for (let index = 0; index < 26; index++) {
-    const [x, y] = [(index * 0.618034 * width) % width, ((index + 0.5) / 26) * height].map(Math.floor) as [number, number];
-    context.fillStyle = (index % 5 ? tuft : flower)!;
-    if (index % 5) for (const [dx, dy] of [[0, 0], [1, -1], [3, -1], [2, 0]] as const) context.fillRect(x + dx, y + dy, 1, 1);
+  const count = 22 + flowers;
+  for (let index = 0; index < count; index++) {
+    const [x, y] = [(index * 0.618034 * width) % width, ((index + 0.5) / count) * height].map(Math.floor) as [number, number];
+    const isTuft = flowers < 10 ? index % 5 > 0 : index % 4 === 0;
+    context.fillStyle = (isTuft ? tuft : flower)!;
+    if (isTuft) for (const [dx, dy] of [[0, 0], [1, -1], [3, -1], [2, 0]] as const) context.fillRect(x + dx, y + dy, 1, 1);
     else context.fillRect(x, y, 2, 2);
   }
   return made;
 }
 
-async function render({ prefix, people: brightness, grass }: (typeof lights)[number]) {
+async function render(skin: Skin, { prefix, people: brightness }: (typeof lights)[number]) {
   const sprites: Sprite[] = [];
   const save = (name: string, object: THREE.Object3D, around?: Around) => sprites.push(crop(name, shoot(object, around)));
 
@@ -236,6 +249,7 @@ async function render({ prefix, people: brightness, grass }: (typeof lights)[num
   studio.desks.forEach((_, desk) => {
     for (const state of models.screenStates) save(`screen-${desk}-${state}`, models.screen(desk, state), { beside: [models.studioRoom(free)] });
   });
+  if (skin.lights) for (const picture of [0, 1]) save(`lights-${picture}`, models.lights(picture), { beside: [models.studioRoom(free)] });
   save("studio-front", models.studioFront());
   save("divider", models.divider());
   save("outer-wall", models.outerWall());
@@ -246,29 +260,37 @@ async function render({ prefix, people: brightness, grass }: (typeof lights)[num
 
   const south = { kitchen: models.kitchen, review: models.reviewRoom, library: models.library, entrance: models.entrance };
   const loose = { "kitchen-table": models.kitchenTable, "review-table": models.reviewTable, "door-frame": models.doorFrame };
+  const { feature } = skin;
   save("kitchen", south.kitchen(), { shadowsOf: [loose["kitchen-table"]()] });
   save("review", south.review(), { shadowsOf: [loose["review-table"]()] });
   save("library", south.library());
-  save("entrance", south.entrance(), { shadowsOf: [loose["door-frame"]()] });
+  save("entrance", south.entrance(), { shadowsOf: [loose["door-frame"](), ...(feature ? [placed(feature)] : [])] });
   for (const [name, build] of Object.entries(loose)) save(name, build());
+  if (feature) save("feature", placed(feature));
 
-  for (const [name, build] of Object.entries(models.plants)) save(name, build());
+  for (const [name, build] of Object.entries({ ...models.plants, ...skin.garden })) save(name, build());
 
   const office = pack(sprites);
-  const files: Record<string, HTMLCanvasElement> = { "office.png": office.made, "lawn.png": lawn(grass) };
+  const files: Record<string, HTMLCanvasElement> = { "office.png": office.made, "lawn.png": lawn(prefix ? skin.lawn.night : skin.lawn.day, skin.lawn.flowers ?? 4) };
   let frames: Record<string, number[]> = {};
   // People have to stand out from a dark room.
   sky.intensity *= brightness;
   sun.intensity *= brightness;
-  projectColors.forEach(({ cloth }, index) => {
-    const sheet = people(cloth);
-    files[`people-${index}.png`] = sheet.made;
-    frames = sheet.frames;
-  });
-  const need = people("", "need");
-  files["people-need.png"] = need.made;
+  // Without hats of their own, people look the same as in the first theme and its images are used.
+  if (skin.hat || skin === skins.garden) {
+    projectColors.forEach(({ cloth }, index) => {
+      const sheet = people(cloth);
+      files[`people-${index}.png`] = sheet.made;
+      frames = sheet.frames;
+    });
+    const need = people("", "need");
+    files["people-need.png"] = need.made;
+    frames = { ...frames, ...need.frames };
+  }
 
-  const theme = {
+  // The same in every theme, so agents keep their places when you change it.
+  const { need, ...poses } = frames;
+  const layout = {
     view,
     pitch: PITCH,
     colors: projectColors.map(({ cloth }) => cloth),
@@ -282,29 +304,40 @@ async function render({ prefix, people: brightness, grass }: (typeof lights)[num
       { sprite: "kitchen-table", room: "kitchen", x: 4.5, z: 7.4 },
       { sprite: "review-table", room: "review", x: 14.4, z: 7.9 },
       { sprite: "door-frame", room: "entrance", x: 30.6, z: 11.1 },
+      { sprite: "feature", room: "entrance", ...FEATURE },
     ],
-    sprites: office.places,
-    people: { cell: CELL, looks: models.looks.length, frames, need: need.frames.need },
+    people: { cell: CELL, looks: models.looks.length, frames: poses, need },
   };
+  const { name, extras = [], shadows = {}, glow = {} } = skin;
+  const look = { name, sprites: office.places, extras, shadows, glow };
 
-  const send = (name: string, body: BodyInit) => fetch(`/save/${name}`, { method: "POST", body });
+  const send = (name: string, body: BodyInit) => fetch(`/save/${id}/${name}`, { method: "POST", body });
   for (const [name, made] of Object.entries(files)) {
     const png = await new Promise<Blob | null>((resolve) => made.toBlob(resolve));
     if (!png) throw new Error(`could not save ${name}`);
     await send(prefix + name, png);
   }
   // The night has the same shapes, so its places are the same.
-  if (!prefix) await send("theme.json", `${JSON.stringify(theme, (_, value) => (typeof value === "number" ? Math.round(value * 1e6) / 1e6 : value), 1)}\n`);
+  if (prefix) return;
+  const write = (name: string, value: object) => send(name, toJson(value));
+  await write("skin.json", look);
+  if (skin === skins.garden) await write("layout.json", layout);
 }
+
+const toJson = (value: object) =>
+  `${JSON.stringify(value, (_, value) => (typeof value === "number" ? Math.round(value * 1e6) / 1e6 : value), 1)}\n`;
+
+/** The theme is named in the page's address. */
+const id = location.hash.slice(1) as keyof typeof skins;
 
 async function renderAll() {
   for (const time of lights) {
-    light(time);
-    await render(time);
+    light(skins[id], time);
+    await render(skins[id], time);
   }
 }
 
 renderAll().then(
-  () => fetch("/save/done", { method: "POST" }),
-  (error) => fetch("/save/failed", { method: "POST", body: String(error?.stack ?? error) }),
+  () => fetch(`/save/${id}/done`, { method: "POST" }),
+  (error) => fetch(`/save/${id}/failed`, { method: "POST", body: String(error?.stack ?? error) }),
 );

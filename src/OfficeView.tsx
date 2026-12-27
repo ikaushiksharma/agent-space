@@ -6,6 +6,7 @@ import { Icon } from "./Icon";
 import { Peek } from "./Peek";
 import type { Agent } from "./scene/office";
 import { type RoomInUse, Scene, type Target } from "./scene/scene";
+import { chosenTheme, chooseTheme, themes } from "./scene/theme";
 import { needsYou, sessionName } from "./status";
 
 interface Props {
@@ -51,6 +52,7 @@ export function OfficeView({ sessions, colors, selected, room, isHidden, isOnTop
   const names = useRef<HTMLDivElement>(null);
   const scene = useRef<Scene>(null);
   const [appearance, setAppearance] = useState(savedAppearance);
+  const [theme, setTheme] = useState(chosenTheme);
   const [hovered, setHovered] = useState<{ id: string; x: number; y: number } | null>(null);
   const latest = useRef(actions);
   latest.current = actions;
@@ -94,6 +96,12 @@ export function OfficeView({ sessions, colors, selected, room, isHidden, isOnTop
     applyAppearance(next).catch(console.error);
   }
 
+  function changeTheme(id: string) {
+    chooseTheme(id);
+    setTheme(id);
+    scene.current?.redraw();
+  }
+
   const waiting = sessions?.filter((session) => needsYou(session.status)).length ?? 0;
   const peeked = sessions?.find((session) => session.session === hovered?.id && session.session !== selected);
 
@@ -104,6 +112,13 @@ export function OfficeView({ sessions, colors, selected, room, isHidden, isOnTop
       <div className="view">
         <Toggle icon={isHidden ? "eye-off" : "eye"} label="Hide names and text" isOn={isHidden} onClick={actions.onHide} />
         <Toggle icon="pin" label="Keep on top of other windows" isOn={isOnTop} onClick={actions.onTop} />
+        <select value={theme} onChange={(event) => changeTheme(event.target.value)} {...name("Theme")}>
+          {themes.map(({ id, name }) => (
+            <option key={id} value={id}>
+              {name}
+            </option>
+          ))}
+        </select>
         <button className="icon" onClick={changeAppearance} {...name(looks[appearance].name)}>
           {looks[appearance].icon}
         </button>

@@ -4,7 +4,7 @@ import { test } from "node:test";
 
 import { type Agent, type AgentState, assignColors, Office } from "./office.ts";
 
-const layout = JSON.parse(readFileSync("themes/pixel/theme.json", "utf8"));
+const layout = JSON.parse(readFileSync("themes/layout.json", "utf8"));
 const agent = (id: string, project: string, state: AgentState = "working"): Agent => ({
   id,
   project,
