@@ -392,5 +392,35 @@
    "reach": 22,
    "color": "255 220 160"
   }
+ },
+ "air": {
+  "day": {
+   "colors": [
+    "#f29db4",
+    "#fbdde4"
+   ],
+   "amount": 1.6,
+   "fall": 2.2,
+   "wind": 2.2,
+   "sway": 3,
+   "size": [
+    2,
+    1
+   ]
+  },
+  "night": {
+   "colors": [
+    "#c58fa8",
+    "#a87a96"
+   ],
+   "amount": 1.6,
+   "fall": 2.2,
+   "wind": 2.2,
+   "sway": 3,
+   "size": [
+    2,
+    1
+   ]
+  }
  }
 }

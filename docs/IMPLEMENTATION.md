@@ -143,13 +143,15 @@ The relay passes everything on unchanged and reads along. Allow and Deny are sen
 
 - `npm run theme` models the rooms and people in 3D, once, and saves them as small images. The app only shows those images. `npm run theme christmas` draws one theme.
 - All themes share `themes/layout.json`, so agents keep their places when the theme changes. What differs is described in `theme-studio/skins.ts`: lawn, plants, wall lights, hats, and extra things in the garden. A new theme is one more entry there.
-- A theme's images are about 1 MB on disk. Only the chosen one is loaded, and its wall lights only change in pictures that are drawn anyway. Diwali doesn't change how people look, so it uses Garden's images of them.
+- A theme's images are about 1 MB on disk. Only the chosen one is loaded. Diwali doesn't change how people look, so it uses Garden's images of them.
 - Every image exists for day and night, with the same shapes. Only the set in use is loaded. The window's colours follow `prefers-color-scheme`, which the app sets for the whole window.
 - The office is drawn at its own small size and enlarged in whole steps, so pixels stay sharp and drawing stays cheap.
 - It is drawn from far to near, room by room, so walls and tables hide people correctly.
 - The garden is one small piece of lawn that repeats, with a few trees, lamps and benches from the same models. It grows with the office and only ever stands beside the building, so it can't hide a room.
 - One studio is exactly 112 pixels right and 38 down from the next. That is why any number of studios fits together without a seam.
-- Showing a new picture costs the Mac about the same however little changed. So agents type in short bursts and then rest, and rest longer while a terminal is open. Nothing is drawn while everyone rests or the window is hidden.
+- Showing a new picture costs the Mac about the same however little changed. So agents type in short bursts and then rest, and rest longer while a terminal is open. Nothing is drawn while the window is hidden, or while everyone rests and you use another app.
+- Snow, leaves and the like (`air.ts`) are single pixels whose place follows from the time, so nothing is stored. While agents rest they get a picture every 0.6 seconds. Agents rest 3 seconds instead of 1.7, which keeps the number of pictures about the same as without them. More flakes cost almost nothing, more pictures do.
+- With nobody at work, the air only moves while the window is in use.
 - People walk at 30 pictures a second. A change of state is drawn at once.
 - With Reduce Motion, nobody walks. They are simply where they belong.
 - Hovering reads the terminal in the background at its real size and shows its last lines.
@@ -241,6 +243,7 @@ agent-space/
     scene/
       office.ts    who sits where, and how they walk there
       painter.ts   draws the rooms and people
+      air.ts       draws snow, leaves and the like over the garden
       scene.ts     camera, names, pointer, and when to draw
       theme.ts     loads the chosen theme
   themes/        layout.json, theme.css, and one folder of images and skin.json per theme
@@ -287,7 +290,7 @@ Each step ends with something you can use, and with a check that must pass.
 ### Themes
 - Christmas, Halloween, Diwali, Blossom and Beach next to Garden, and a menu to choose one.
 - **Passes when** changing the theme moves nobody, loads only that theme, and costs no more than before.
-- **Result, 28 December 2026:** passes. With six agents in the dark, the version before, Garden, Christmas and Diwali all used 3.2 to 3.5% of one core and 154 to 182 MB when measured side by side.
+- **Result, 28 December 2026:** passes. With six agents in the dark, the version before, Garden, Christmas and Diwali all used 3.2 to 3.5% of one core and 154 to 182 MB when measured side by side. Snow and the like came later the same day. Over four rounds, the version before used 4.2% on average, Christmas with snow 4.4% and Diwali with sparks 4.6%.
 
 ### After version one
 Handover between agents, separate worktrees, a third agent, voice, open-source release.

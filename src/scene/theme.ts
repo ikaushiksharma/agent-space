@@ -24,6 +24,20 @@ interface Room {
 
 export const theme = { ...layout, rooms: layout.rooms as Record<RoomName, Room> };
 
+/** Small things in the air over the garden, such as snow. Speeds are in drawn pixels a second. */
+export interface Air {
+  colors: string[];
+  /** How many there are in 100 by 100 pixels. */
+  amount: number;
+  /** Down, or up when negative. */
+  fall: number;
+  wind: number;
+  sway?: number;
+  /** Width and height of the larger ones. The others are one pixel. */
+  size?: number[];
+  blinks?: boolean;
+}
+
 /** What a theme changes. Made by `theme-studio`. */
 interface Skin {
   name: string;
@@ -34,7 +48,8 @@ interface Skin {
   /** Half as wide as the shadow under a thing in the garden. */
   shadows: Record<string, number>;
   /** The light around a thing in the garden at night. */
-  glow: Record<string, { reach: number; color: string }>;
+  glow: Record<string, { reach: number; color: string; flickers?: boolean }>;
+  air: { day: Air; night: Air };
 }
 
 const FIRST = "garden";

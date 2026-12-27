@@ -398,15 +398,45 @@
   },
   "rangoli": {
    "reach": 38,
-   "color": "255 190 90"
+   "color": "255 190 90",
+   "flickers": true
   },
   "lights": {
    "reach": 18,
-   "color": "255 190 90"
+   "color": "255 190 90",
+   "flickers": true
   },
   "stone": {
    "reach": 17,
-   "color": "255 190 90"
+   "color": "255 190 90",
+   "flickers": true
+  }
+ },
+ "air": {
+  "day": {
+   "colors": [
+    "#f09a2a",
+    "#f6bf3a"
+   ],
+   "amount": 0.9,
+   "fall": 2.2,
+   "wind": 1.2,
+   "sway": 3,
+   "size": [
+    2,
+    1
+   ]
+  },
+  "night": {
+   "colors": [
+    "#ffd98a",
+    "#ffb35c"
+   ],
+   "amount": 1.6,
+   "fall": -2.2,
+   "wind": 0.6,
+   "sway": 2,
+   "blinks": true
   }
  }
 }

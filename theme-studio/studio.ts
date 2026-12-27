@@ -308,8 +308,8 @@ async function render(skin: Skin, { prefix, people: brightness }: (typeof lights
     ],
     people: { cell: CELL, looks: models.looks.length, frames: poses, need },
   };
-  const { name, extras = [], shadows = {}, glow = {} } = skin;
-  const look = { name, sprites: office.places, extras, shadows, glow };
+  const { name, extras = [], shadows = {}, glow = {}, air } = skin;
+  const look = { name, sprites: office.places, extras, shadows, glow, air };
 
   const send = (name: string, body: BodyInit) => fetch(`/save/${id}/${name}`, { method: "POST", body });
   for (const [name, made] of Object.entries(files)) {

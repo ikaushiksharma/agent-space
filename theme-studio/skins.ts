@@ -3,6 +3,23 @@ import * as THREE from "three";
 
 import { Builder, type Color, CREAM, DARK_WOOD, INK, PAPER, WOOD } from "./builder";
 
+/** Small things in the air over the garden. All speeds are in drawn pixels a second. */
+interface Air {
+  colors: Color[];
+  /** How many there are in 100 by 100 pixels. */
+  amount: number;
+  /** Down, or up when negative. */
+  fall: number;
+  /** To the right. */
+  wind: number;
+  /** How far they swing from side to side. */
+  sway?: number;
+  /** Width and height of the larger ones. The others are one pixel. */
+  size?: [number, number];
+  /** They light up and go out again. */
+  blinks?: boolean;
+}
+
 export interface Skin {
   name: string;
   /** Two stripes, tufts and flowers. */
@@ -26,12 +43,17 @@ export interface Skin {
   /** Half as wide as the shadow under each thing in the garden. */
   shadows?: Record<string, number>;
   /** The light around a thing at night: how far, and in which colour. */
-  glow?: Record<string, { reach: number; color: string }>;
+  glow?: Record<string, { reach: number; color: string; flickers?: boolean }>;
+  air: { day: Air; night: Air };
 }
 
 const garden: Skin = {
   name: "Garden",
   lawn: { day: ["#b9cb97", "#b1c48f", "#a3b883", "#f3ead2"], night: ["#26343a", "#233036", "#2f4144", "#51606a"] },
+  air: {
+    day: { colors: ["#fffbea"], amount: 0.5, fall: -0.6, wind: 2, sway: 2 },
+    night: { colors: ["#f2e58a"], amount: 1.2, fall: -0.5, wind: 0.8, sway: 4, blinks: true },
+  },
 };
 
 /** A model that stands on the point 0, 0, 0. */
@@ -172,6 +194,10 @@ const christmas: Skin = {
     { sprite: "gifts", x: 23.4, z: 18.4 },
   ],
   shadows: { snowman: 9, gifts: 10 },
+  air: {
+    day: { colors: ["#ffffff", "#ffffff", "#c3d3dc"], amount: 5, fall: 3, wind: 0.8, sway: 2, size: [2, 2] },
+    night: { colors: ["#c9d6ee", "#9fb2d4"], amount: 5, fall: 3, wind: 0.8, sway: 2, size: [2, 2] },
+  },
 };
 
 // ---- Halloween
@@ -282,7 +308,15 @@ const halloween: Skin = {
     { sprite: "ghost", x: 24, z: 18.6 },
   ],
   shadows: { lantern: 12, graves: 8, ghost: 7 },
-  glow: { lamp: { reach: 26, color: "255 160 80" }, lantern: { reach: 28, color: "255 150 60" }, bench: { reach: 13, color: "255 150 60" } },
+  glow: {
+    lamp: { reach: 26, color: "255 160 80" },
+    lantern: { reach: 28, color: "255 150 60", flickers: true },
+    bench: { reach: 13, color: "255 150 60", flickers: true },
+  },
+  air: {
+    day: { colors: ["#c9743a", "#d88f42", "#a85a34"], amount: 1.1, fall: 2.4, wind: 2, sway: 3, size: [2, 1] },
+    night: { colors: ["#a8602f", "#8a4a2c"], amount: 1.1, fall: 2.4, wind: 2, sway: 3, size: [2, 1] },
+  },
 };
 
 // ---- Diwali
@@ -402,7 +436,16 @@ const diwali: Skin = {
     { sprite: "lights", x: 9.4, z: 17.2 },
   ],
   shadows: { rangoli: 0, lights: 0 },
-  glow: { lamp: { reach: 24, color: "255 170 80" }, rangoli: { reach: 38, color: "255 190 90" }, lights: { reach: 18, color: "255 190 90" }, stone: { reach: 17, color: "255 190 90" } },
+  glow: {
+    lamp: { reach: 24, color: "255 170 80" },
+    rangoli: { reach: 38, color: "255 190 90", flickers: true },
+    lights: { reach: 18, color: "255 190 90", flickers: true },
+    stone: { reach: 17, color: "255 190 90", flickers: true },
+  },
+  air: {
+    day: { colors: MARIGOLD, amount: 0.9, fall: 2.2, wind: 1.2, sway: 3, size: [2, 1] },
+    night: { colors: ["#ffd98a", "#ffb35c"], amount: 1.6, fall: -2.2, wind: 0.6, sway: 2, blinks: true },
+  },
 };
 
 // ---- Blossom
@@ -499,6 +542,10 @@ const blossom: Skin = {
   ],
   shadows: { pond: 0, picnic: 0, lamp: 6 },
   glow: { lamp: { reach: 22, color: "255 220 160" } },
+  air: {
+    day: { colors: ["#f29db4", "#fbdde4"], amount: 1.6, fall: 2.2, wind: 2.2, sway: 3, size: [2, 1] },
+    night: { colors: ["#c58fa8", "#a87a96"], amount: 1.6, fall: 2.2, wind: 2.2, sway: 3, size: [2, 1] },
+  },
 };
 
 // ---- Beach
@@ -630,7 +677,12 @@ const beach: Skin = {
     { sprite: "ball", x: 10.2, z: 17 },
   ],
   shadows: { umbrella: 13, castle: 11, ball: 6, bush: 8 },
-  glow: { lamp: { reach: 26, color: "255 180 90" } },
+  glow: { lamp: { reach: 26, color: "255 180 90", flickers: true } },
+  air: {
+    // Sand in the wind.
+    day: { colors: ["#d3b87f", "#fff6df"], amount: 1.2, fall: 0.4, wind: 4, size: [3, 1] },
+    night: { colors: ["#6a6782", "#7d7994"], amount: 1.2, fall: 0.4, wind: 4, size: [3, 1] },
+  },
 };
 
 export const skins = { garden, christmas, halloween, diwali, blossom, beach } satisfies Record<string, Skin>;

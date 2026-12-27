@@ -407,11 +407,44 @@
   },
   "lantern": {
    "reach": 28,
-   "color": "255 150 60"
+   "color": "255 150 60",
+   "flickers": true
   },
   "bench": {
    "reach": 13,
-   "color": "255 150 60"
+   "color": "255 150 60",
+   "flickers": true
+  }
+ },
+ "air": {
+  "day": {
+   "colors": [
+    "#c9743a",
+    "#d88f42",
+    "#a85a34"
+   ],
+   "amount": 1.1,
+   "fall": 2.4,
+   "wind": 2,
+   "sway": 3,
+   "size": [
+    2,
+    1
+   ]
+  },
+  "night": {
+   "colors": [
+    "#a8602f",
+    "#8a4a2c"
+   ],
+   "amount": 1.1,
+   "fall": 2.4,
+   "wind": 2,
+   "sway": 3,
+   "size": [
+    2,
+    1
+   ]
   }
  }
 }

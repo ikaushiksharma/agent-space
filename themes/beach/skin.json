@@ -404,7 +404,36 @@
  "glow": {
   "lamp": {
    "reach": 26,
-   "color": "255 180 90"
+   "color": "255 180 90",
+   "flickers": true
+  }
+ },
+ "air": {
+  "day": {
+   "colors": [
+    "#d3b87f",
+    "#fff6df"
+   ],
+   "amount": 1.2,
+   "fall": 0.4,
+   "wind": 4,
+   "size": [
+    3,
+    1
+   ]
+  },
+  "night": {
+   "colors": [
+    "#6a6782",
+    "#7d7994"
+   ],
+   "amount": 1.2,
+   "fall": 0.4,
+   "wind": 4,
+   "size": [
+    3,
+    1
+   ]
   }
  }
 }

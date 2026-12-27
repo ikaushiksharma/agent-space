@@ -1,5 +1,6 @@
 // Draws the office at its own small size. The window enlarges it, so this stays cheap.
 import { night } from "../appearance";
+import { drawAir } from "./air";
 import { type Office, type Person } from "./office";
 import { image, type Pose, skin, theme } from "./theme";
 
@@ -38,7 +39,7 @@ export function bounds(office: Office) {
 const MAX_ROBOTS = 4;
 /** Half as wide as the shadow under each thing in the garden. The rest are small. */
 const gardenShadows: Record<string, number> = { tree: 14, "tree-small": 10, bush: 9, bench: 13, lamp: 4 };
-const lampLight = { reach: 26, color: "255 214 130" };
+const lampLight: (typeof skin.glow)[string] = { reach: 26, color: "255 214 130" };
 
 /** Helpers stand beside their agent's desk, two by two. */
 export function robotPlaces({ agent, studio, desk, leaving }: Person) {
@@ -62,11 +63,16 @@ export class Painter {
     this.context = context;
   }
 
-  /** `tick` counts tenths of a second and only moves arms, legs and screens. */
-  draw(office: Office, origin: Point, tick: number) {
+  /**
+   * `tick` counts tenths of a second and only moves arms, legs, screens and flames.
+   * `breeze` counts the seconds that things in the air have moved.
+   */
+  draw(office: Office, origin: Point, tick: number, breeze: number) {
     this.origin = origin;
     this.tick = tick;
     this.garden(office);
+    // Before the building, so it never covers a room or an agent.
+    drawAir(this.context, night.matches ? skin.air.night : skin.air.day, origin, breeze);
 
     // From far to near. Everyone is drawn with the room they are in, so walls hide them correctly.
     const people = [...office.people.values()];
@@ -141,7 +147,9 @@ export class Painter {
     const size = skin.shadows[sprite] ?? gardenShadows[sprite] ?? 0;
     const glow = skin.glow[sprite] ?? (sprite === "lamp" ? lampLight : undefined);
     if (glow && night.matches) {
-      for (const reach of [glow.reach, Math.round(glow.reach * 0.65)]) this.oval(foot, reach, `rgb(${glow.color} / 0.1)`);
+      // Not all flames at the same moment.
+      const lit = glow.reach - (glow.flickers ? ((this.tick >> 2) + Math.round(x + z)) % 3 : 0);
+      for (const reach of [lit, Math.round(lit * 0.65)]) this.oval(foot, reach, `rgb(${glow.color} / 0.1)`);
     }
     if (size) this.oval({ x: foot.x + size / 2, y: foot.y }, size, "rgb(30 40 45 / 0.2)");
     this.sprite(sprite, x, z, theme.ground);

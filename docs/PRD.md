@@ -146,7 +146,9 @@ A theme is a pack of images plus a small file that says where each one goes. It 
 
 You choose the theme next to the light and dark button. It changes at once and is remembered. Every theme has a light and a dark version.
 
-Themes are modelled in 3D, then saved as images while building the app. The app only shows images, so no 3D engine runs all day. Only the active theme is loaded, and nothing in it moves on its own, so a theme costs no extra memory or CPU.
+Themes are modelled in 3D, then saved as images while building the app. The app only shows images, so no 3D engine runs all day. Only the active theme is loaded, so a theme costs no extra memory.
+
+Each theme has something small in the air over the garden: snow, falling leaves, sparks, petals, sand in the wind, or fireflies. It moves slowly, about one pixel at a time, and never over a room or an agent. It pauses beside an open session, and in an unused window while nobody works. Reduce Motion turns it off.
 
 Possible later themes: matte model office, blocky office, space station. These change the building itself, so they need more than a new pack of decorations.
 

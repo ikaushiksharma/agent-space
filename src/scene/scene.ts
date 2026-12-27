@@ -31,7 +31,9 @@ const WALKING = 33;
  */
 const TYPING = 160;
 const BURST = 6;
-const REST = 1700;
+const REST = 3000;
+/** Between pictures in which only snow, leaves and the like move, about one pixel at a time. */
+const DRIFTING = 600;
 /** While a session is open beside the office, you are looking there. */
 const REST_ASIDE = 5000;
 const PERSON_HEIGHT = 34;
@@ -65,6 +67,10 @@ export class Scene {
   private shown: { x: number; y: number; id: string; height: number }[] = [];
 
   private burst = 0;
+  /** Agents rest until then, and only the air moves. */
+  private restUntil = 0;
+  private tick = 0;
+  private breeze = 0;
   private timer = 0;
   private request = 0;
   private last = 0;
@@ -157,7 +163,10 @@ export class Scene {
       this.ratio = devicePixelRatio;
       this.frame();
     }
-    const seconds = this.last ? Math.min(0.1, (now - this.last) / 1000) : 0;
+    const passed = this.last ? (now - this.last) / 1000 : 0;
+    const seconds = Math.min(0.1, passed);
+    // After a pause it goes on from where it was, instead of jumping.
+    if (!this.motion.matches) this.breeze += Math.min(DRIFTING / 1000, passed);
     this.last = now;
     const isWalking = this.office.step(seconds);
 
@@ -181,18 +190,27 @@ export class Scene {
       height: `${rows * css}px`,
       transform: `translate(${rest.x}px, ${rest.y}px)`,
     });
-    this.painter.draw(this.office, { x: origin.x + 1, y: origin.y + 1 }, Math.floor(now / 100));
+    if (now >= this.restUntil || isWalking) this.tick = Math.floor(now / 100);
+    this.painter.draw(this.office, { x: origin.x + 1, y: origin.y + 1 }, this.tick, this.breeze);
     this.placeTags((point) => ({ x: (point.x + exact.x) * css, y: (point.y + exact.y) * css }));
 
-    // Nothing is scheduled while everyone rests, or while the window is hidden.
     if (isMoving) this.redraw();
     else if (isWalking) this.later(WALKING);
-    else if (!this.motion.matches && [...this.office.people.values()].some(isBusy)) {
+    else if (!this.motion.matches) this.idle(now);
+  }
+
+  /** Decides when the next picture comes while nobody walks. A hidden window draws none. */
+  private idle(now: number) {
+    const isAside = this.selected !== null || this.room !== null;
+    const isAnyoneBusy = [...this.office.people.values()].some(isBusy);
+    if (isAnyoneBusy && now >= this.restUntil) {
       this.burst = (this.burst + 1) % BURST;
-      const rest = this.selected ? REST_ASIDE : REST;
-      this.later(this.burst ? TYPING : rest);
+      if (this.burst) return this.later(TYPING);
+      this.restUntil = now + (isAside ? REST_ASIDE : REST);
     }
-    else this.last = now || 1;
+    // With nobody at work, an office you aren't using costs nothing.
+    if (!isAside && (isAnyoneBusy || document.hasFocus())) this.later(DRIFTING);
+    else if (isAnyoneBusy) this.later(this.restUntil - now);
   }
 
   private later(delay: number) {
@@ -290,6 +308,7 @@ export class Scene {
     const { canvas } = this;
     const { signal } = this.stop;
     night.addEventListener("change", () => this.redraw(), { signal });
+    window.addEventListener("focus", () => this.redraw(), { signal });
     let pressed: { x: number; y: number; center: Point; dragged: boolean } | null = null;
     let pinch = 0;
     const position = (event: MouseEvent) => {

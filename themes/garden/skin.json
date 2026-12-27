@@ -332,5 +332,26 @@
  },
  "extras": [],
  "shadows": {},
- "glow": {}
+ "glow": {},
+ "air": {
+  "day": {
+   "colors": [
+    "#fffbea"
+   ],
+   "amount": 0.5,
+   "fall": -0.6,
+   "wind": 2,
+   "sway": 2
+  },
+  "night": {
+   "colors": [
+    "#f2e58a"
+   ],
+   "amount": 1.2,
+   "fall": -0.5,
+   "wind": 0.8,
+   "sway": 4,
+   "blinks": true
+  }
+ }
 }

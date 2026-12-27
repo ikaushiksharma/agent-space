@@ -386,5 +386,36 @@
   "snowman": 9,
   "gifts": 10
  },
- "glow": {}
+ "glow": {},
+ "air": {
+  "day": {
+   "colors": [
+    "#ffffff",
+    "#ffffff",
+    "#c3d3dc"
+   ],
+   "amount": 5,
+   "fall": 3,
+   "wind": 0.8,
+   "sway": 2,
+   "size": [
+    2,
+    2
+   ]
+  },
+  "night": {
+   "colors": [
+    "#c9d6ee",
+    "#9fb2d4"
+   ],
+   "amount": 5,
+   "fall": 3,
+   "wind": 0.8,
+   "sway": 2,
+   "size": [
+    2,
+    2
+   ]
+  }
+ }
 }
