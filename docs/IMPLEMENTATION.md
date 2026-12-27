@@ -7,11 +7,11 @@
 | Question | Answer |
 |---|---|
 | Is it really Claude Code and Codex? | Yes. The app starts the `claude` and `codex` programs already installed, with your own sign-in, settings, skills and project instructions. It doesn't imitate them or handle your passwords |
-| Can both run at once? | Yes. Each cubicle runs one or the other, side by side |
+| Can both run at once? | Yes. Each desk runs one or the other, side by side |
 | How do I send a message? | Type in the real terminal, or use the quick reply box |
 | Can I bring in an existing chat? | Yes, with the same agent. Its history comes along |
 | Can a Claude chat continue in Codex? | Not directly, because they store chats differently. A written handover works and is planned for later |
-| Can it control the Claude or Codex desktop apps? | No. It can continue some of those chats in a cubicle, but not drive those apps |
+| Can it control the Claude or Codex desktop apps? | No. It can continue some of those chats in a desk, but not drive those apps |
 
 ## How the parts fit
 
@@ -40,7 +40,7 @@ A small Rust program that runs separately from the window, so agents keep workin
 
 1. Starts `claude` or `codex` in a terminal it owns, and handles typing and resizing.
 2. Remembers each terminal's current screen and a limited amount of history, so a reopened window shows the right thing at once.
-3. Sends live output only for the cubicle that is open, and short text for hover.
+3. Sends live output only for the desk that is open, and short text for hover.
 4. Holds a quick reply while you have a half-typed message.
 5. Accepts connections only from your user account, through a private socket file.
 6. Stops when no sessions are left and the window is closed.
@@ -68,14 +68,14 @@ A small Rust program that runs separately from the window, so agents keep workin
 **Agents**
 
 - Each adapter lists what its agent can do, such as "can approve in the app" or "has helpers". The interface reads that list and never checks for a name like "Claude" or "Codex".
-- When a helper needs permission, its main agent's cubicle raises the hand and shows the helper's name.
+- When a helper needs permission, its main agent's desk raises the hand and shows the helper's name.
 - Event settings are added per session at start. We don't edit your global settings for office sessions.
 
 **The office**
 
 - Agents in the same project share a colour, so you can see who works together.
 - The desk screen changes with the kind of work: editing, running a command, reading or searching.
-- Idle agents leave their desk for the kitchen or sofa, so a busy office and a quiet one look different from across the room.
+- Finished agents go to the review room and idle ones to the kitchen, so a busy office and a quiet one look different from across the room.
 - Red stays reserved for "needs you".
 - Later: a small meter for how full an agent's memory is, moving furniture, and dressing your agents.
 
@@ -105,7 +105,7 @@ A small Rust program that runs separately from the window, so agents keep workin
 ### Bringing a chat in
 
 1. The app lists recent Claude Code and Codex chats by project.
-2. If the chat is closed, it resumes in a cubicle.
+2. If the chat is closed, it resumes in a desk.
 3. If it's still open in Terminal and idle, the app asks first, closes it there, then resumes it. If it's busy, you wait until it finishes.
 
 A chat must never be open in two places, because both would write to the same history.
@@ -114,8 +114,8 @@ You get the conversation back, but not commands that were still running, or one-
 
 ### Claude Code and Codex together
 
-- Every cubicle has a small badge showing which agent it is.
-- Two cubicles can be opened side by side.
+- Every desk has a small badge showing which agent it is.
+- Two desks can be opened side by side.
 - If two agents work in the same folder, the app warns you, because they can overwrite each other's changes. Later it can offer a separate Git worktree for each.
 - **Handover, later:** one agent writes a short note on the goal, what's done and what's left. The other starts with that note in the same folder.
 
@@ -125,9 +125,9 @@ You get the conversation back, but not commands that were still running, or one-
 |---|---|---|
 | Quitting or restarting | Agents must not die with the window | The engine keeps them running. After a Mac restart, chats are resumed, but work in progress is lost |
 | Writing our own engine | Keeping terminals alive and redrawing them exactly is detailed work | Keep it small, use proven libraries for the terminal basics, and test it with real Claude and Codex screens in step 1 |
-| Codex's server | If it stops, every Codex cubicle loses its connection | Restart it and rejoin the chats, which are saved on disk |
+| Codex's server | If it stops, every Codex desk loses its connection | Restart it and rejoin the chats, which are saved on disk |
 | Updates can break things | Codex labels its server command experimental, and some Claude files are undocumented | Keep each agent's code in its adapter, run `probes/` against new versions, and fall back to a plain terminal if a check fails |
-| Memory | Claude Code sessions measured 259 and 333 MB. Codex measured 85 to 135 MB per terminal, plus about 230 MB once for its server | Start Codex only when needed. Offer to close cubicles that have been idle for long, since they can be resumed |
+| Memory | Claude Code sessions measured 259 and 333 MB. Codex measured 85 to 135 MB per terminal, plus about 230 MB once for its server | Start Codex only when needed. Offer to close desks that have been idle for long, since they can be resumed |
 | Sessions outside the office | Another app's terminal can't be shown or typed into reliably | Claude sessions show state only, after you allow one settings change. Codex chats appear in the list to bring in, without live state |
 | OK button safety | A newer request could replace the one on screen | Each OK carries the request's own ID, and expired ones are refused |
 | Quick reply mixing with a half-typed message | Both use the same input line | The engine waits until the draft is sent or cleared |
@@ -157,7 +157,7 @@ agent-space/
     scene/       canvas, movement, theme loader
     terminal/    xterm.js view
     panels/      session bar, quick reply, new session
-  themes/matte/  images and theme.json
+  themes/pixel/  images and theme.json
   theme-studio/  3D models that produce the theme images
   probes/        checks against real Claude Code and Codex
 ```
@@ -181,9 +181,9 @@ Each step ends with something you can use, and with a check that must pass.
 - The shared adapter interface, the Codex adapter, session bar, folder warning.
 - **Passes when** two Claude and two Codex sessions run together and behave the same in the app.
 
-### Step 4: the matte office
-- Theme images made from the sketch, scene, cubicles, movement, peek, session details, robots.
-- **Passes when** every state is visible, and the memory and CPU targets in the PRD are met with six cubicles.
+### Step 4: the pixel office
+- Theme images made from the sketch, rooms, desks, walking, peek, session details, robots.
+- **Passes when** every state is visible, and the memory and CPU targets in the PRD are met with six desks.
 
 ### Step 5: moving in
 - Bring in old chats, restore after quitting, show outside Claude sessions, side-by-side view.

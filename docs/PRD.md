@@ -1,12 +1,12 @@
 # Agent Space: product requirements
 
-Working title. Draft 4, 27 December 2026. Based on an interview with Kaushik and feedback on earlier drafts.
+Working title. Draft 5, 28 December 2026. Based on an interview with Kaushik and feedback on earlier drafts.
 
-**Changed in draft 4:** Codex is supported alongside Claude Code from version one, and agents keep running when the window closes. The build is described in [IMPLEMENTATION.md](IMPLEMENTATION.md).
+**Changed in draft 5:** pixel art is the first theme, and the office has rooms instead of only desks. The build is described in [IMPLEMENTATION.md](IMPLEMENTATION.md).
 
 ## In one paragraph
 
-Agent Space is a Mac app that turns your Claude Code and Codex sessions into a small animated office. Each cubicle is one session, with its agent at the desk and any helpers around it. You can see who is working, hover to peek at a terminal, and click to use it. When an agent needs permission or an answer, it stands up and raises its hand, your Mac notifies you, and you reply right there.
+Agent Space is a Mac app that turns your Claude Code and Codex sessions into a small animated office. Each project has its own studio, and each desk is one session, with its agent and any helpers around it. You can see who is working, hover to peek at a terminal, and click to use it. When an agent needs permission or an answer, it stands up and raises its hand, your Mac notifies you, and you reply right there.
 
 ## The problem
 
@@ -39,17 +39,17 @@ If a feature doesn't support one of these four, it can wait.
 
 | Topic | Decision |
 |---|---|
-| Look | An office with cubicles, a bit gamified. Matte model theme first |
+| Look | A pixel-art office with rooms, a bit gamified, in our own style. Matte comes later |
 | Themes | Supported from the start, one shipped in version one |
 | Sessions | Start them in the office for full control |
-| Cubicle | One cubicle is one session, with one or more agents in it |
+| Desk | One desk is one session, in its project's studio |
 | Raises a hand | Needs permission, or asked a question |
 | Alert | A Mac notification, no sound |
 | Response | Reply inside the app |
 | Terminal | Hover to peek, click to see and use it |
 | Input | Typing and an OK button for now |
-| Helpers | Shown as small companions in the same cubicle |
-| Closed session | The agent leaves and the cubicle becomes free |
+| Helpers | Shown as small robots near the desk |
+| Closed session | The agent leaves and the desk becomes free |
 | Usage | Visible all day, smooth and light on memory |
 | Form | A Mac app, not a website |
 | Agents | Claude Code and Codex side by side, with room for more |
@@ -63,12 +63,12 @@ This is the most important design choice.
 
 | | Started in the office | Started in Terminal |
 |---|---|---|
-| Appears in a cubicle | Yes | Claude Code: yes. Codex: only after you bring it in |
+| Appears in a desk | Yes | Claude Code: yes. Codex: only after you bring it in |
 | Shows state and raises a hand | Yes | Claude Code only |
 | Full live terminal in the app | Yes | No, only its latest activity |
 | Type and approve in the app | Yes | No, one click opens its Terminal tab |
 
-When the app starts a session, it owns that terminal and can show and control everything. A session started in Terminal belongs to Terminal. To bring one in, it is closed there, with your permission, and the same conversation resumes in a cubicle.
+When the app starts a session, it owns that terminal and can show and control everything. A session started in Terminal belongs to Terminal. To bring one in, it is closed there, with your permission, and the same conversation resumes in a desk.
 
 ### Agent states
 
@@ -79,17 +79,17 @@ When the app starts a session, it owns that terminal and can show and control ev
 | Finished | Stops typing and leans back, "Ready to review" | No |
 | Failed | Slumped at the desk, with the reason | No |
 | Starting | Walks in and sits down | No |
-| Closed | Walks out, cubicle becomes free | No |
+| Closed | Walks out, desk becomes free | No |
 
 ### Requirements for version one
 
-1. **Start a session** by clicking an empty cubicle, choosing Claude Code or Codex, a project folder and the task.
-2. **Bring chats in.** Recent Claude Code and Codex chats can be continued in a cubicle. Claude sessions still running in Terminal also appear automatically.
+1. **Start a session** by clicking an empty desk, choosing Claude Code or Codex, a project folder and the task.
+2. **Bring chats in.** Recent Claude Code and Codex chats can be continued in a desk. Claude sessions still running in Terminal also appear automatically.
 3. **Peek on hover.** The last few terminal lines appear beside the pointer.
-4. **Use the terminal on click.** The view moves to that cubicle and opens the real terminal beside it. Anything that works in Terminal works here.
+4. **Use the terminal on click.** The view moves to that desk and opens the real terminal beside it. Anything that works in Terminal works here.
 5. **Answer quickly.** A waiting agent shows what it needs, with an OK button and a text box.
 6. **Raise and lower hands correctly**, including when you answer from the terminal.
-7. **Notify once per request.** Clicking the notification opens that cubicle.
+7. **Notify once per request.** Clicking the notification opens that desk.
 8. **Show the essentials:** session name, project, your latest request, current step and time in that state.
 9. **Session bar.** Every session has a numbered slot, so a number key takes you to it.
 10. **Close safely.** Agents keep working when the window closes. Stopping them is a separate, clear action.
@@ -98,7 +98,7 @@ When the app starts a session, it owns that terminal and can show and control ev
 
 ### The game feel
 
-In version one, all of it carries information: agents walk in and out, sit, type, stand and wave, and helpers are small robots. Later: decorate cubicles, choose outfits, day and night, a bigger office as you add projects. No points or streaks unless you want them.
+In version one, all of it carries information: agents walk in and out, sit, type, stand and wave, and helpers are small robots. Later: decorate desks, choose outfits, day and night, a bigger office as you add projects. No points or streaks unless you want them.
 
 ### Not in version one
 
@@ -111,21 +111,40 @@ In version one, all of it carries information: agents walk in and out, sit, type
 
 ## The look
 
-The sketch is `sketches/office.html`, with a switch between the matte and blocky themes. The first three ideas are in `sketches/index.html`.
+The sketch is `sketches/rooms.html`. Earlier ideas are in `sketches/office.html` and `sketches/index.html`.
 
-- **Matte model office:** soft shapes, pale materials and calm colours, like an architect's model.
+### Every room has a job
+
+Where an agent stands tells you its state, even from across the room.
+
+| Room | Who is there | Click it to |
+|---|---|---|
+| Project studio, one per project | Agents that are working or need you | Open an agent |
+| Review room | Agents that finished and wait for your review | Open the result |
+| Kitchen | Agents with nothing to do | Give one a new task |
+| Library | Past chats, as books | Bring a chat back |
+| Front door | New agents arriving | Start a session |
+
+An agent that needs you stays at its desk, turns red and raises its hand. It never waits in a side room where you could miss it.
+
+### Our style
+
+- An angled, cutaway view of one floor, like a small model on your desk.
+- Light, warm colours with dark outlines. Each project has its own floor and clothing colour.
+- Round-headed characters with simple faces.
 - Red is used only for "needs you".
+- Pixel lettering for titles, buttons and room names. Names, messages and terminals use normal fonts.
+- All characters, furniture and layouts are drawn by us. We don't copy another app's artwork or screens.
 - The camera angle is fixed. You can zoom and move around, but not rotate.
-- All art is original. A blocky theme must not use Minecraft textures, characters, fonts or name.
 - Movement respects the Mac's Reduce Motion setting.
 
 ### How themes work
 
-A theme is a pack of images plus a small settings file with colours, fonts and positions. It covers the room, a cubicle, the agent in every state, the helper robot and the interface colours. Layout, terminals, replies and alerts are the same in every theme.
+A theme is a pack of images plus a small settings file with colours, fonts and positions. It covers the rooms, a desk, the agent in every state, the helper robot and the interface colours. Layout, terminals, replies and alerts are the same in every theme.
 
 Themes are modelled in 3D, then saved as images while building the app. The app only shows images, so no 3D engine runs all day. Only the active theme is loaded.
 
-Possible later themes: blocky office, pixel-art office, space station.
+Possible later themes: matte model office, blocky office, space station.
 
 ## Technology
 
@@ -161,7 +180,7 @@ Proposed limits to test against, not measurements.
 
 | Measure | Target |
 |---|---|
-| App memory, including the web engine | Under 250 MB with six cubicles |
+| App memory, including the web engine | Under 250 MB with six desks |
 | CPU while visible and calm | Under 5% of one core |
 | CPU when hidden or covered | Close to 0%, scene paused |
 | Key press to letter on screen | Feels the same as Terminal |
@@ -173,7 +192,7 @@ The agents are the larger cost. The two Claude Code sessions measured on this Ma
 1. **The background engine.** It must keep agents running and redraw their terminals exactly, so step 1 must prove it before anything is built on top.
 2. **The OK button.** It must answer the exact request on screen, never a newer one.
 3. **Questions written as plain text** at the end of a turn are reported as finished, not as a question. They show as "Ready to review" with no alert.
-4. **Scene left open all day.** Redraw only what moves, at about 12 frames a second for typing, and stop when hidden. Only the open cubicle keeps a fully rendered terminal.
+4. **Scene left open all day.** Redraw only what moves, at about 12 frames a second for typing, and stop when hidden. Only the open desk keeps a fully rendered terminal.
 5. **Clicking a notification** may need a small native macOS piece.
 6. **Claude Code and Codex updates** can change how we connect, so each has its own module and repeatable checks.
 
@@ -182,7 +201,7 @@ The agents are the larger cost. The two Claude Code sessions measured on this Ma
 1. One real Claude session in the app
 2. Raised hands, OK and notifications
 3. Codex and many sessions together
-4. The matte office
+4. The pixel office
 5. Bringing chats in and restoring them
 6. All-day use, then two weeks of real work
 
