@@ -1,6 +1,6 @@
 //! Everything the window is allowed to ask for.
 
-use agent_engine::protocol::{Command, Message, SessionInfo, StartOptions};
+use agent_engine::protocol::{Agent, Answer, Command, Message, SessionInfo, StartOptions};
 use tauri::ipc::Channel;
 use tauri::{State, async_runtime};
 use uuid::Uuid;
@@ -20,10 +20,11 @@ async fn ask(engine: &Engine, command: Command) -> Reply<Message> {
 
 #[tauri::command]
 pub async fn list_sessions(engine: State<'_, Engine>) -> Reply<Vec<SessionInfo>> {
-    match ask(&engine, Command::List).await? {
-        Message::Sessions { sessions, .. } => Ok(sessions),
-        _ => Err("the engine sent an unexpected answer".into()),
-    }
+    let engine = engine.inner().clone();
+    async_runtime::spawn_blocking(move || engine.list())
+        .await
+        .map_err(|error| error.to_string())?
+        .map_err(|error| format!("{error:#}"))
 }
 
 #[tauri::command]
@@ -40,7 +41,11 @@ pub async fn start_session(
         // After `--`, a task that starts with a dash is still a task.
         argv.extend(["--".into(), task.trim().into()]);
     }
-    ask(&engine, Command::Start(StartOptions { session: session.clone(), cwd, argv, cols, rows })).await?;
+    ask(
+        &engine,
+        Command::Start(StartOptions { session: session.clone(), cwd, argv, agent: Some(Agent::Claude), cols, rows }),
+    )
+    .await?;
     Ok(session)
 }
 
@@ -70,4 +75,9 @@ pub async fn resize_session(engine: State<'_, Engine>, session: String, cols: u1
 #[tauri::command]
 pub async fn stop_session(engine: State<'_, Engine>, session: String) -> Reply<()> {
     ask(&engine, Command::Stop { session }).await.map(drop)
+}
+
+#[tauri::command]
+pub async fn answer_request(engine: State<'_, Engine>, session: String, request: u64, answer: Answer) -> Reply<()> {
+    ask(&engine, Command::Answer { session, request, answer }).await.map(drop)
 }

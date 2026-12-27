@@ -19,16 +19,18 @@
  Office window (TypeScript)
    scene · terminal · quick reply · session bar
         │  commands and events
- Core (Rust)
-   session list · states · alerts · saved layout
+ App (Rust)
+   notifications · window · connection to the engine
+        │  private socket
+ Engine (our own, in Rust, runs in the background)
+   session list · states · open requests · terminals
         │  one shared set of events
    ┌────┴──────────────┐
  Claude adapter      Codex adapter
    local event calls   control connection to one Codex server
-   └────┬──────────────┘
- Terminal engine (our own, in Rust, runs in the background)
-   keeps claude and codex running when the window closes
 ```
+
+States and open requests live in the engine, not in the app. A hand raised while the window is closed is still up when you open it.
 
 The scene never knows which agent it is showing. Each adapter turns its agent's signals into the same few events: started, working on, needs permission, asked a question, finished, failed, helper started, helper ended, closed. Supporting another agent later means writing one more adapter.
 
@@ -42,8 +44,9 @@ A small Rust program that runs separately from the window, so agents keep workin
 2. Remembers the last 1 MB of each terminal's output and replays it, so a reopened window shows the right thing at once.
 3. Sends live output only for the desk that is open, and short text for hover.
 4. Holds a quick reply while you have a half-typed message.
-5. Accepts connections only from your user account, through a private socket file.
-6. Stops when no sessions are left and the window is closed.
+5. Follows what each agent is doing, and holds its requests until you answer.
+6. Accepts connections only from your user account, through a private socket file.
+7. Stops when no sessions are left and the app has quit.
 
 **What it leaves out:** networking, other computers, split panes and its own command-line interface. Leaving these out keeps it small, light and easier to test.
 
@@ -102,6 +105,23 @@ A small Rust program that runs separately from the window, so agents keep workin
 
 **Nothing changes in your settings for office sessions.** Claude Code accepts the event settings when it starts, for that session only. Codex needs none.
 
+### How a Claude hand goes up and down
+
+Checked with real sessions by `probes/raised_hands.py`. `probes/claude_signals.py` shows the raw events.
+
+| What happens | How the app knows |
+|---|---|
+| Claude asks | It calls us, and we hold that call open until someone answers |
+| You click Allow or Deny | We reply to that exact call |
+| You say yes in the terminal | Its title changes from `✳` to a spinner. No event comes until the command ends |
+| You say no or press Esc | Claude drops the call |
+| A helper asks | We are called, but the terminal shows nothing while we hold the call. "Answer in terminal" releases it |
+| The terminal asks without calling us, such as for network access | A notification event, after about six seconds |
+
+- Pressing Enter in the terminal is never taken as an answer, because it isn't always one.
+- Allow and Deny wait a moment when a new request appears, so a double click can't approve the next one.
+- Characters that could hide part of a command are shown as codes.
+
 ### Bringing a chat in
 
 1. The app lists recent Claude Code and Codex chats by project.
@@ -138,7 +158,7 @@ You get the conversation back, but not commands that were still running, or one-
 ## Security
 
 - The app never reads `~/.codex/auth.json`, Claude credentials or `.key` files.
-- Claude events go to an address only this Mac can reach, with a new secret on every start.
+- Claude events go to an address only this Mac can reach, with a separate secret for each session. The secret is not visible in the list of running programs.
 - The Codex connection uses a private socket file only your user account can open, not a network port.
 - The window can only call a short list of Rust commands. It can't run arbitrary programs.
 - Terminal text is treated as untrusted. Links open only when you click them.
@@ -147,10 +167,13 @@ You get the conversation back, but not commands that were still running, or one-
 
 ```
 agent-space/
-  engine/src/    background terminals, screens, private socket
+  engine/src/
+    server.rs    private socket, session list
+    session.rs   one terminal
+    status.rs    what an agent is doing, and its open requests
+    claude.rs    Claude adapter. codex.rs comes next
+    hooks.rs     receives Claude's events
   src-tauri/src/
-    core/        session list, states, saved layout
-    adapters/    claude.rs, codex.rs, one shared interface
     engine.rs    connection to the engine
     notify.rs    alerts and clicks
   src/
@@ -176,6 +199,7 @@ Each step ends with something you can use, and with a check that must pass.
 ### Step 2: raised hands
 - Claude events, states, OK button, notification that opens the right session.
 - **Passes when** permission, question, answer in terminal, deny and interrupt all raise and lower the hand correctly, and OK can't approve a different request.
+- **Result, 28 December 2026:** all of these pass with real sessions, and the notification appears. Still to check by hand: clicking the notification opens the right session.
 
 ### Step 3: Codex and many sessions
 - The shared adapter interface, the Codex adapter, session bar, folder warning.

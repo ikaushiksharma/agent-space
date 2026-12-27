@@ -2,7 +2,7 @@
 
 A Mac app that shows your coding agents at work in a small pixel office, and lets you answer them from there.
 
-**Status:** early. The app runs real Claude Code sessions in a plain window. Raised hands, Codex and the office come next. See the [requirements](docs/PRD.md) and the [implementation plan](docs/IMPLEMENTATION.md).
+**Status:** early. The app runs real Claude Code sessions in a plain window, tells you when one needs you, and lets you allow or deny from there. Codex and the office come next. See the [requirements](docs/PRD.md) and the [implementation plan](docs/IMPLEMENTATION.md).
 
 ## Run it
 
@@ -11,7 +11,7 @@ You need Node.js, Rust, Apple's command line tools, and [Claude Code](https://co
 ```sh
 npm install
 npm run dev      # with live reload
-npm run build    # optimised app at target/release/agent-space
+npm run build    # the app, in target/release/bundle/macos
 npm run check    # types, formatting, lint and tests
 ```
 
@@ -27,4 +27,8 @@ window (React, xterm.js) ── Rust app ── private socket ── engine ─
 - **`sketches/`** are clickable design ideas with sample agents.
 - **`probes/`** are checks against the real Claude Code and Codex.
 
-The engine keeps running until its last session ends and the window is closed. Its socket lives in `~/Library/Application Support/dev.kaushik.agentspace`, which only your user account can open.
+Closing the window hides it, so notifications still arrive. Cmd+Q quits the app, and the agents keep working. The engine stops once its last session has ended and the app has quit.
+
+Notifications need the built app. They don't appear with `npm run dev`.
+
+The engine's socket lives in `~/Library/Application Support/dev.kaushik.agentspace`, which only your user account can open.

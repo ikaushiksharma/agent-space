@@ -1,11 +1,16 @@
 //! Runs the real engine process and talks to it the way the window does.
 
+use std::io::{Read, Write};
+use std::net::{Shutdown, TcpStream};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command as Process, Stdio};
 use std::time::{Duration, Instant};
 
-use agent_engine::protocol::{Command, Frame, Message, Request, SessionInfo, StartOptions};
+use agent_engine::protocol::{
+    Activity, Agent, Answer, Call, Command, Frame, Message, SessionInfo, StartOptions, Status,
+};
 
 struct Engine {
     process: Child,
@@ -52,7 +57,7 @@ struct Window {
 impl Window {
     fn send(&mut self, command: Command) {
         self.next += 1;
-        Frame::json(&Request { id: self.next, command }).write(&mut self.stream).unwrap();
+        Frame::json(&Call { id: self.next, command }).write(&mut self.stream).unwrap();
     }
 
     fn message(&mut self) -> Message {
@@ -65,7 +70,12 @@ impl Window {
 
     fn ask(&mut self, command: Command) -> Message {
         self.send(command);
-        self.message()
+        loop {
+            let message = self.message();
+            if !matches!(message, Message::Status { .. }) {
+                return message;
+            }
+        }
     }
 
     fn ok(&mut self, command: Command) {
@@ -99,6 +109,16 @@ impl Window {
         seen
     }
 
+    fn status(&mut self, wanted: impl Fn(&Status) -> bool) -> Status {
+        loop {
+            if let Message::Status { status, .. } = self.message()
+                && wanted(&status)
+            {
+                return status;
+            }
+        }
+    }
+
     fn exit_code(&mut self) -> u32 {
         loop {
             if let Message::Exited { code, .. } = self.message() {
@@ -113,6 +133,7 @@ fn options(session: &str, script: &str) -> StartOptions {
         session: session.into(),
         cwd: "/".into(),
         argv: vec!["/bin/sh".into(), "-c".into(), script.into()],
+        agent: None,
         cols: 80,
         rows: 24,
     }
@@ -200,6 +221,117 @@ fn the_engine_leaves_when_nothing_needs_it() {
     window.exit_code();
     drop(window);
     assert!(engine.process.wait().unwrap().success());
+}
+
+/// A stand-in for Claude Code. It prints what it was given and then behaves like `cat`.
+struct FakeClaude {
+    address: String,
+    token: String,
+}
+
+impl FakeClaude {
+    fn start(engine: &Engine, window: &mut Window) -> Self {
+        let program = engine.folder.join("claude");
+        std::fs::write(&program, "#!/bin/sh\necho \"$2\"\necho \"token=$AGENT_SPACE_TOKEN.\"\ncat\n").unwrap();
+        std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let mut options = options("a", "");
+        options.argv = vec![program.to_str().unwrap().into()];
+        options.agent = Some(Agent::Claude);
+        window.ok(Command::Start(options));
+        window.send(Command::Attach { session: "a".into() });
+        let seen = window.until(".\r\n");
+        let between = |from: &str, to: &str| seen.split(from).nth(1).unwrap().split(to).next().unwrap().to_owned();
+        Self { address: between("http://", "/"), token: between("token=", ".") }
+    }
+
+    fn post(&self, token: &str, body: &str) -> TcpStream {
+        let mut stream = TcpStream::connect(&self.address).unwrap();
+        stream.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
+        let length = body.len();
+        write!(stream, "POST / HTTP/1.1\r\nauthorization: Bearer {token}\r\ncontent-length: {length}\r\n\r\n{body}")
+            .unwrap();
+        stream
+    }
+
+    fn ask(&self, command: &str) -> TcpStream {
+        let body = format!(
+            r#"{{"hook_event_name":"PermissionRequest","tool_name":"Bash","tool_input":{{"command":"{command}"}}}}"#
+        );
+        self.post(&self.token, &body)
+    }
+}
+
+fn reply(mut stream: TcpStream) -> String {
+    let mut text = String::new();
+    stream.read_to_string(&mut text).unwrap();
+    text
+}
+
+#[test]
+fn a_request_waits_for_a_window_and_gets_its_own_answer() {
+    let engine = Engine::start("ask");
+    let mut window = engine.connect();
+    let claude = FakeClaude::start(&engine, &mut window);
+    drop(window);
+    let first = claude.ask("one");
+
+    // Asked while no window was open, so the engine has to remember it.
+    let mut window = engine.connect();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let request = loop {
+        if let Some(request) = window.list()[0].status.requests.first() {
+            break request.clone();
+        }
+        assert!(Instant::now() < deadline, "the request was lost");
+    };
+    assert_eq!((request.summary.as_str(), request.detail.as_str()), ("Run a command", "one"));
+
+    let answer = |request, answer| Command::Answer { session: "a".into(), request, answer };
+    window.ok(answer(request.id, Answer::Allow));
+    assert!(reply(first).contains(r#""behavior":"allow""#));
+
+    let second = claude.ask("two");
+    let status = window.status(|status| !status.requests.is_empty());
+    assert!(matches!(window.ask(answer(request.id, Answer::Allow)), Message::Error { .. }), "an old OK was accepted");
+    window.ok(answer(status.requests[0].id, Answer::Deny));
+    assert!(reply(second).contains(r#""behavior":"deny""#));
+}
+
+#[test]
+fn answering_in_the_terminal_lowers_the_hand() {
+    let engine = Engine::start("lower");
+    let mut window = engine.connect();
+    let claude = FakeClaude::start(&engine, &mut window);
+
+    // "No" makes Claude hang up.
+    let no = claude.ask("one");
+    window.status(|status| !status.requests.is_empty());
+    no.shutdown(Shutdown::Both).unwrap();
+    window.status(|status| status.requests.is_empty());
+
+    // "Yes" only shows in the terminal's title.
+    let yes = claude.ask("two");
+    window.status(|status| !status.requests.is_empty());
+    window.input("a", "\x1b]0;✳ My task\x07\n");
+    window.status(|status| status.name.as_deref() == Some("My task") && !status.requests.is_empty());
+    window.input("a", "\x1b]0;◐ My task\x07\n");
+    window.status(|status| status.requests.is_empty());
+    assert!(reply(yes).ends_with("\r\n\r\n"), "the reply must be empty, never an approval");
+}
+
+#[test]
+fn events_need_the_sessions_secret() {
+    let engine = Engine::start("secret");
+    let mut window = engine.connect();
+    let claude = FakeClaude::start(&engine, &mut window);
+    let prompt = r#"{"hook_event_name":"UserPromptSubmit","prompt":"hello"}"#;
+    for wrong in ["", "guess"] {
+        assert!(reply(claude.post(wrong, prompt)).starts_with("HTTP/1.1 401"));
+    }
+    assert_eq!(window.list()[0].status.prompt, None);
+    assert!(reply(claude.post(&claude.token, prompt)).starts_with("HTTP/1.1 200"));
+    let status = &window.list()[0].status;
+    assert_eq!((status.activity, status.prompt.as_deref()), (Activity::Working, Some("hello")));
 }
 
 #[test]

@@ -10,11 +10,13 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use agent_engine::protocol::{Command, Frame, Message, Request, SessionId, VERSION};
+use agent_engine::protocol::{Call, Command, Frame, Message, SessionId, SessionInfo, Status, VERSION};
 use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
 use tauri::ipc::{Channel, InvokeResponseBody, IpcResponse};
 use tauri::{AppHandle, Emitter};
+
+use crate::notify::Alerts;
 
 const REPLY_TIMEOUT: Duration = Duration::from_secs(10);
 const START_TIMEOUT: Duration = Duration::from_secs(5);
@@ -40,6 +42,12 @@ struct Exited {
     code: u32,
 }
 
+#[derive(Clone, Serialize)]
+struct Changed {
+    session: SessionId,
+    status: Status,
+}
+
 #[derive(Clone)]
 pub struct Engine(Arc<Inner>);
 
@@ -49,6 +57,7 @@ struct Inner {
     connection: Mutex<Option<Connection>>,
     /// The terminals on screen.
     shown: Mutex<HashMap<SessionId, Channel<TerminalData>>>,
+    alerts: Alerts,
 }
 
 struct Connection {
@@ -59,7 +68,13 @@ struct Connection {
 
 impl Engine {
     pub fn new(app: AppHandle, folder: PathBuf) -> Self {
-        Self(Arc::new(Inner { app, folder, connection: Mutex::default(), shown: Mutex::default() }))
+        Self(Arc::new(Inner {
+            app,
+            folder,
+            connection: Mutex::default(),
+            shown: Mutex::default(),
+            alerts: Alerts::default(),
+        }))
     }
 
     pub fn show(&self, session: SessionId, output: Channel<TerminalData>) {
@@ -76,6 +91,16 @@ impl Engine {
             Message::Error { message, .. } => bail!(message),
             message => Ok(message),
         }
+    }
+
+    pub fn list(&self) -> Result<Vec<SessionInfo>> {
+        let Message::Sessions { sessions, .. } = self.ask(Command::List)? else {
+            bail!("the engine sent an unexpected answer")
+        };
+        for session in &sessions {
+            self.0.alerts.update(&session.session, &session.status, true);
+        }
+        Ok(sessions)
     }
 
     pub fn input(&self, session: SessionId, data: Vec<u8>) -> Result<()> {
@@ -113,7 +138,9 @@ impl Engine {
             Message::Hello { version: VERSION, .. } => Ok(connection),
             _ => {
                 let _ = connection.stream.shutdown(std::net::Shutdown::Both);
-                bail!("the running engine belongs to another version of the app")
+                bail!(
+                    "Agents started by another version of the app are still running. Stop them there, then open this one again."
+                )
             }
         }
     }
@@ -152,12 +179,21 @@ impl Engine {
             Frame::Json(data) => match serde_json::from_slice(&data) {
                 Ok(Message::Exited { session, code }) => {
                     self.hide(&session);
+                    self.0.alerts.ended(&session);
                     let _ = self.0.app.emit("session-exited", Exited { session, code });
+                }
+                Ok(Message::Status { session, status }) => {
+                    self.0.alerts.update(&session, &status, false);
+                    let _ = self.0.app.emit("session-status", Changed { session, status });
                 }
                 Ok(Message::Lagged { session }) => {
                     // Asking waits for a reply that this thread has to read, so ask from another one.
                     let engine = self.clone();
-                    thread::spawn(move || engine.ask(Command::Attach { session }));
+                    thread::spawn(move || {
+                        let _ = engine.ask(Command::Attach { session });
+                        // News may have been dropped as well, so the window lists everything again.
+                        let _ = engine.0.app.emit("engine-lagged", ());
+                    });
                 }
                 Ok(
                     message @ (Message::Ok { id }
@@ -186,7 +222,7 @@ impl Connection {
         self.next += 1;
         let (sender, reply) = channel();
         self.waiting.lock().unwrap().insert(self.next, sender);
-        Frame::json(&Request { id: self.next, command }).write(&mut self.stream)?;
+        Frame::json(&Call { id: self.next, command }).write(&mut self.stream)?;
         Ok(reply)
     }
 }

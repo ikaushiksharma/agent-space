@@ -5,9 +5,36 @@ import { listen } from "@tauri-apps/api/event";
 export interface Session {
   session: string;
   cwd: string;
-  argv: string[];
   pid: number | null;
+  status: Status;
 }
+
+export interface Status {
+  activity: "starting" | "idle" | "working" | "finished" | "failed";
+  /** When the activity last changed, or a hand went up or down. */
+  since: number;
+  name: string | null;
+  /** Your latest request. */
+  prompt: string | null;
+  detail: string | null;
+  helpers: string[];
+  /** The hand is up while this is not empty. */
+  requests: Request[];
+}
+
+export interface Request {
+  id: number;
+  kind: "permission" | "question";
+  summary: string;
+  detail: string;
+  helper: string | null;
+  /** Whether Allow and Deny work. Otherwise it is answered in the terminal. */
+  answerable: boolean;
+  /** The terminal shows nothing about this until it is handed over. */
+  only_here: boolean;
+}
+
+export type Answer = "allow" | "deny" | "terminal";
 
 export interface TerminalOutput {
   /** True for everything remembered so far, false for live output. */
@@ -21,6 +48,9 @@ export const startSession = (cwd: string, task: string, cols: number, rows: numb
   invoke<string>("start_session", { cwd, task, cols, rows });
 
 export const stopSession = (session: string) => invoke<void>("stop_session", { session });
+
+export const answerRequest = (session: string, request: number, answer: Answer) =>
+  invoke<void>("answer_request", { session, request, answer });
 
 export const sendInput = (session: string, data: string) => invoke<void>("send_input", { session, data });
 
@@ -39,5 +69,17 @@ export function attachSession(session: string, onOutput: (output: TerminalOutput
 
 export const onSessionExited = (handler: (session: string, code: number) => void) =>
   listen<{ session: string; code: number }>("session-exited", ({ payload }) => handler(payload.session, payload.code));
+
+export const onSessionStatus = (handler: (session: string, status: Status) => void) =>
+  listen<{ session: string; status: Status }>("session-status", ({ payload }) =>
+    handler(payload.session, payload.status),
+  );
+
+/** A notification was clicked. */
+export const onOpenSession = (handler: (session: string) => void) =>
+  listen<string>("open-session", ({ payload }) => handler(payload));
+
+/** The window fell behind and may have missed changes. */
+export const onEngineLagged = (handler: () => void) => listen("engine-lagged", handler);
 
 export const onEngineLost = (handler: () => void) => listen("engine-lost", handler);

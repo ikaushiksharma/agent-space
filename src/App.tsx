@@ -1,17 +1,30 @@
 import { useCallback, useEffect, useState } from "react";
 
-import { listSessions, onEngineLost, onSessionExited, type Session, startSession, stopSession } from "./engine";
+import {
+  type Answer,
+  answerRequest,
+  listSessions,
+  onEngineLagged,
+  onEngineLost,
+  onOpenSession,
+  onSessionExited,
+  onSessionStatus,
+  type Session,
+  startSession,
+  stopSession,
+} from "./engine";
 import { NewSession } from "./NewSession";
+import { RequestCard } from "./RequestCard";
+import { duration, folderName, needsYou, sessionName, stateLabel } from "./status";
 import { TerminalView } from "./TerminalView";
 
 const LAST_SESSION = "last-session";
-
-const folderName = (path: string) => path.split("/").filter(Boolean).at(-1) ?? path;
 
 export function App() {
   const [sessions, setSessions] = useState<Session[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  const now = useNow(30_000);
 
   const refresh = useCallback(
     () =>
@@ -21,23 +34,38 @@ export function App() {
     [],
   );
 
+  const select = useCallback((session: string | null) => {
+    setSelected(session);
+    if (session) localStorage.setItem(LAST_SESSION, session);
+    else localStorage.removeItem(LAST_SESSION);
+  }, []);
+
   useEffect(() => {
-    refresh().then(() => setSelected(localStorage.getItem(LAST_SESSION)));
-    const exited = onSessionExited((session, code) => {
-      setSessions((current) => current.filter((item) => item.session !== session));
-      setSelected((current) => (current === session ? null : current));
-      setNotice(code === 0 ? "The session ended." : `The session ended with code ${code}.`);
-    });
-    const lost = onEngineLost(() => {
-      setSelected(null);
-      setNotice("The background engine stopped, so its sessions ended. Your chats are saved.");
-      refresh();
-    });
+    const listeners = [
+      onSessionStatus((session, status) =>
+        setSessions((current) => current.map((item) => (item.session === session ? { ...item, status } : item))),
+      ),
+      onSessionExited((session, code) => {
+        setSessions((current) => current.filter((item) => item.session !== session));
+        setSelected((current) => (current === session ? null : current));
+        setNotice(code === 0 ? "The session ended." : `The session ended with code ${code}.`);
+      }),
+      onOpenSession(select),
+      onEngineLagged(refresh),
+      onEngineLost(() => {
+        setSelected(null);
+        setNotice("The background engine stopped, so its sessions ended. Your chats are saved.");
+        refresh();
+      }),
+    ];
+    // Listed only once the listeners are in place, so no change falls in between.
+    Promise.all(listeners)
+      .then(refresh)
+      .then(() => setSelected((current) => current ?? localStorage.getItem(LAST_SESSION)));
     return () => {
-      exited.then((stop) => stop());
-      lost.then((stop) => stop());
+      for (const listener of listeners) listener.then((stop) => stop());
     };
-  }, [refresh]);
+  }, [refresh, select]);
 
   async function start(cwd: string, task: string) {
     try {
@@ -50,13 +78,11 @@ export function App() {
     }
   }
 
-  function select(session: string | null) {
-    setSelected(session);
-    if (session) localStorage.setItem(LAST_SESSION, session);
-    else localStorage.removeItem(LAST_SESSION);
-  }
+  const answer = (session: string, request: number, choice: Answer) =>
+    answerRequest(session, request, choice).catch((error) => setNotice(String(error)));
 
   const current = sessions.find((item) => item.session === selected);
+  const request = current?.status.requests[0];
 
   return (
     <div className="app">
@@ -67,12 +93,16 @@ export function App() {
         {sessions.map((item) => (
           <button
             key={item.session}
-            className={item === current ? "selected" : ""}
+            className={`${item === current ? "selected" : ""} ${needsYou(item.status) ? "needs-you" : ""}`}
             onClick={() => select(item.session)}
             title={item.cwd}
           >
-            {folderName(item.cwd)}
-            <small>Claude, {item.session.slice(0, 4)}</small>
+            <span className="name">{sessionName(item)}</span>
+            {item.status.name && <small>{folderName(item.cwd)}</small>}
+            <small>
+              {stateLabel(item.status)}
+              {item.status.since > 0 && `, ${duration(item.status.since, now)}`}
+            </small>
           </button>
         ))}
       </nav>
@@ -86,11 +116,23 @@ export function App() {
         {current ? (
           <>
             <header>
-              <h1>{folderName(current.cwd)}</h1>
+              <div>
+                <h1>{sessionName(current)}</h1>
+                {current.status.prompt && <p title={current.status.prompt}>You asked: {current.status.prompt}</p>}
+                <p>{[stateLabel(current.status), current.status.detail].filter(Boolean).join(". ")}</p>
+              </div>
               <button onClick={() => stopSession(current.session).catch((error) => setNotice(String(error)))}>
                 Stop session
               </button>
             </header>
+            {request && (
+              <RequestCard
+                key={`${current.session}/${request.id}`}
+                request={request}
+                waiting={current.status.requests.length - 1}
+                onAnswer={(choice) => answer(current.session, request.id, choice)}
+              />
+            )}
             <TerminalView key={current.session} session={current.session} onError={setNotice} />
           </>
         ) : (
@@ -99,4 +141,13 @@ export function App() {
       </main>
     </div>
   );
+}
+
+function useNow(every: number) {
+  const [now, setNow] = useState(Date.now);
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), every);
+    return () => clearInterval(timer);
+  }, [every]);
+  return now;
 }

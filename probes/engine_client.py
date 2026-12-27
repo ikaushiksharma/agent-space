@@ -5,10 +5,13 @@
   engine_client.py read <session> [seconds]  (prints the remembered terminal as plain text)
   engine_client.py type <session> <text>     (\\r is Enter, \\e is Escape)
   engine_client.py stop <session>
+
+Set AGENT_SPACE_FOLDER to reach a test copy of the app that was started with the same value.
 """
 import json, os, re, socket, struct, sys, time, uuid
 
-SOCKET = os.path.expanduser("~/Library/Application Support/dev.kaushik.agentspace/engine.sock")
+FOLDER = os.environ.get("AGENT_SPACE_FOLDER") or "~/Library/Application Support/dev.kaushik.agentspace"
+SOCKET = os.path.expanduser(FOLDER + "/engine.sock")
 JSON, REPLAY, OUTPUT, INPUT = range(4)
 
 
@@ -57,7 +60,7 @@ def main():
     elif action == "start":
         session = str(uuid.uuid4())
         argv = ["claude", "--model", "haiku", "--permission-mode", "manual", "--session-id", session, "--", args[1]]
-        print(session, engine.ask("start", session=session, cwd=args[0], argv=argv, cols=100, rows=30))
+        print(session, engine.ask("start", session=session, cwd=args[0], argv=argv, agent="claude", cols=100, rows=30))
     elif action == "stop":
         print(engine.ask("stop", session=args[0]))
     elif action == "type":

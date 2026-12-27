@@ -10,7 +10,8 @@ use std::time::Duration;
 use anyhow::{Context, Result, ensure};
 use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
 
-use crate::protocol::{Frame, Message, SessionInfo, StartOptions};
+use crate::protocol::{Frame, Message, StartOptions};
+use crate::title::TitleReader;
 
 /// Enough to rebuild the screen and recent history without holding much memory per agent.
 const HISTORY: usize = 1024 * 1024;
@@ -20,10 +21,17 @@ const STOP_GRACE: Duration = Duration::from_secs(5);
 pub type ViewerId = u64;
 
 pub struct Session {
-    pub info: SessionInfo,
+    pub options: StartOptions,
+    pub pid: Option<u32>,
     master: Mutex<Box<dyn MasterPty + Send>>,
     writer: Mutex<Box<dyn Write + Send>>,
     output: Arc<Mutex<Output>>,
+}
+
+pub enum Event {
+    Title(String),
+    /// Sent once, after the last output was delivered.
+    Exited(u32),
 }
 
 #[derive(Default)]
@@ -34,33 +42,43 @@ struct Output {
 }
 
 impl Session {
-    /// Starts the program. `on_exit` runs once, after its last output was delivered.
-    pub fn start(options: StartOptions, on_exit: impl FnOnce(u32) + Send + 'static) -> Result<Self> {
+    /// Starts the program. `extra` goes right after its name and `env` is added to its environment.
+    pub fn start(
+        options: StartOptions,
+        extra: &[String],
+        env: &[(&str, &str)],
+        on_event: impl Fn(Event) + Send + 'static,
+    ) -> Result<Self> {
         ensure!(!options.argv.is_empty(), "no program to start");
         ensure!(std::path::Path::new(&options.cwd).is_dir(), "folder not found: {}", options.cwd);
 
         let pair = native_pty_system().openpty(size(options.cols, options.rows))?;
-        let mut child = pair.slave.spawn_command(command(&options)).context("could not start the program")?;
+        let mut command = command(&options, extra);
+        for (key, value) in env {
+            command.env(key, value);
+        }
+        let mut child = pair.slave.spawn_command(command).context("could not start the program")?;
         drop(pair.slave);
 
         let mut reader = pair.master.try_clone_reader()?;
         let writer = pair.master.take_writer()?;
         let output = Arc::new(Mutex::new(Output::default()));
-        let info =
-            SessionInfo { session: options.session, cwd: options.cwd, argv: options.argv, pid: child.process_id() };
+        let pid = child.process_id();
 
-        let (shared, id) = (output.clone(), info.session.clone());
+        let (shared, id) = (output.clone(), options.session.clone());
         thread::Builder::new().name(format!("read {id}")).spawn(move || {
+            let mut titles = TitleReader::default();
             let mut buffer = [0; 16 * 1024];
             while let Ok(count @ 1..) = reader.read(&mut buffer) {
                 shared.lock().unwrap().push(&id, &buffer[..count]);
+                titles.read(&buffer[..count], |title| on_event(Event::Title(title)));
             }
             let code = child.wait().map_or(1, |status| status.exit_code());
             shared.lock().unwrap().ended = true;
-            on_exit(code);
+            on_event(Event::Exited(code));
         })?;
 
-        Ok(Self { info, master: Mutex::new(pair.master), writer: Mutex::new(writer), output })
+        Ok(Self { options, pid, master: Mutex::new(pair.master), writer: Mutex::new(writer), output })
     }
 
     /// Sends the history and then live output. Both happen under one lock, so nothing is lost or repeated.
@@ -68,7 +86,7 @@ impl Session {
         let mut output = self.output.lock().unwrap();
         output.viewers.retain(|(id, _)| *id != viewer);
         let history = output.history.iter().copied().collect();
-        if sender.try_send(Frame::Replay(self.info.session.clone(), history)).is_ok() {
+        if sender.try_send(Frame::Replay(self.options.session.clone(), history)).is_ok() {
             output.viewers.push((viewer, sender));
         }
     }
@@ -89,7 +107,7 @@ impl Session {
 
     /// Asks the program to end, then forces it if it has not ended in time.
     pub fn stop(&self) {
-        let Some(pid) = self.info.pid.and_then(|pid| i32::try_from(pid).ok()) else { return };
+        let Some(pid) = self.pid.and_then(|pid| i32::try_from(pid).ok()) else { return };
         signal_group(pid, libc::SIGTERM);
         let output = self.output.clone();
         thread::spawn(move || {
@@ -126,11 +144,13 @@ impl Output {
 }
 
 /// Runs through the user's login shell, because apps opened from Finder don't get their PATH.
-fn command(options: &StartOptions) -> CommandBuilder {
+fn command(options: &StartOptions, extra: &[String]) -> CommandBuilder {
     let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
     let mut command = CommandBuilder::new(shell);
     command.args(["-l", "-i", "-c", r#"exec "$@""#, "agent-space"]);
-    command.args(&options.argv);
+    command.arg(&options.argv[0]);
+    command.args(extra);
+    command.args(&options.argv[1..]);
     command.cwd(&options.cwd);
     // An agent must not believe it runs inside the agent or terminal that started the engine.
     for (key, _) in std::env::vars() {

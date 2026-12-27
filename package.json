@@ -6,7 +6,7 @@
   "scripts": {
     "engine": "cargo build -p agent-engine",
     "dev": "npm run engine && tauri dev",
-    "build": "npm run engine -- --release && tauri build --no-bundle",
+    "build": "npm run engine -- --release && tauri build --bundles app",
     "ui:dev": "vite",
     "ui:build": "tsc --noEmit && vite build",
     "check": "tsc --noEmit && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test"

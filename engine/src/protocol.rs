@@ -7,7 +7,7 @@ use std::io::{self, Read, Write};
 
 use serde::{Deserialize, Serialize};
 
-pub const VERSION: u32 = 1;
+pub const VERSION: u32 = 2;
 const MAX_FRAME: usize = 8 * 1024 * 1024;
 
 const JSON: u8 = 0;
@@ -27,7 +27,7 @@ pub enum Frame {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct Request {
+pub struct Call {
     pub id: u64,
     #[serde(flatten)]
     pub command: Command,
@@ -54,6 +54,12 @@ pub enum Command {
     Stop {
         session: SessionId,
     },
+    /// Answers one exact request. Refused if that request is no longer open.
+    Answer {
+        session: SessionId,
+        request: u64,
+        answer: Answer,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -62,6 +68,8 @@ pub struct StartOptions {
     pub cwd: String,
     /// Program and arguments. Found through the user's login shell, so it works from Finder too.
     pub argv: Vec<String>,
+    /// Set for programs whose state the engine can follow.
+    pub agent: Option<Agent>,
     pub cols: u16,
     pub rows: u16,
 }
@@ -70,13 +78,83 @@ pub struct StartOptions {
 pub struct SessionInfo {
     pub session: SessionId,
     pub cwd: String,
-    pub argv: Vec<String>,
+    pub agent: Option<Agent>,
     pub pid: Option<u32>,
+    pub status: Status,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Agent {
+    Claude,
+}
+
+/// What an agent is doing, in the same words for every kind of agent.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct Status {
+    pub activity: Activity,
+    /// When the activity last changed, or a hand went up or down. Milliseconds since 1970.
+    pub since: u64,
+    pub name: Option<String>,
+    /// Your latest request.
+    pub prompt: Option<String>,
+    /// The current step while working, the last line when finished, the reason when failed.
+    pub detail: Option<String>,
+    pub helpers: Vec<String>,
+    /// The hand is up while this is not empty.
+    pub requests: Vec<Request>,
+}
+
+#[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Activity {
+    #[default]
+    Starting,
+    Idle,
+    Working,
+    Finished,
+    Failed,
+}
+
+/// Something only the user can decide.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Request {
+    pub id: u64,
+    pub kind: RequestKind,
+    pub summary: String,
+    /// The exact command, file or choices.
+    pub detail: String,
+    /// The helper that asked, if it was not the main agent.
+    pub helper: Option<String>,
+    /// Whether Allow and Deny work. Otherwise it is answered in the terminal.
+    pub answerable: bool,
+    /// The terminal shows nothing about this until it is handed over with `Answer::Terminal`.
+    pub only_here: bool,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum RequestKind {
+    Permission,
+    Question,
+}
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Answer {
+    Allow,
+    Deny,
+    /// Let the terminal ask instead.
+    Terminal,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum Message {
+    Status {
+        session: SessionId,
+        status: Status,
+    },
     Ok {
         id: u64,
     },
@@ -170,7 +248,7 @@ mod tests {
     #[test]
     fn frames_survive_a_round_trip() {
         let frames = [
-            Frame::json(&Request { id: 7, command: Command::List }),
+            Frame::json(&Call { id: 7, command: Command::List }),
             Frame::Replay("a".into(), vec![]),
             Frame::Output("session-1".into(), vec![0, 27, 255]),
             Frame::Input("s".into(), b"hi\r".to_vec()),
