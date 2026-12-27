@@ -122,7 +122,7 @@ Possible later themes: blocky office, pixel-art office, space station.
 
 | Part | Built with |
 |---|---|
-| Keeping terminals running in the background | the existing engine, an open-source Rust engine |
+| Keeping terminals running in the background | Our own small Rust engine |
 | Tracking sessions, approvals, notifications, files | Rust |
 | Office scene | TypeScript on a 2D canvas, using pre-drawn theme images |
 | Making theme images | Three.js, used only while building |
@@ -159,7 +159,7 @@ The agents are the larger cost. The two Claude Code sessions measured on this Ma
 
 ## Risks to settle first
 
-1. **The background engine is new to us.** the existing engine is an early version, so step 1 must prove it before anything is built on top.
+1. **The background engine.** It must keep agents running and redraw their terminals exactly, so step 1 must prove it before anything is built on top.
 2. **The OK button.** It must answer the exact request on screen, never a newer one.
 3. **Questions written as plain text** at the end of a turn are reported as finished, not as a question. They show as "Ready to review" with no alert.
 4. **Scene left open all day.** Redraw only what moves, at about 12 frames a second for typing, and stop when hidden. Only the open cubicle keeps a fully rendered terminal.

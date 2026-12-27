@@ -1,6 +1,6 @@
 # Agent Space: implementation plan
 
-27 December 2026. Goes with [PRD.md](PRD.md). Items marked **tested** were run on this Mac with Claude Code 2.1.358 and Codex 0.177.4. The scripts are in `probes/`. the existing app was reviewed by reading its source, not by running it.
+27 December 2026. Goes with [PRD.md](PRD.md). Items marked **tested** were run on this Mac with Claude Code 2.1.358 and Codex 0.177.4. The scripts are in `probes/`.
 
 ## Short answers
 
@@ -26,38 +26,35 @@
  Claude adapter      Codex adapter
    local event calls   control connection to one Codex server
    └────┬──────────────┘
- Terminal engine (the existing engine, runs in the background)
+ Terminal engine (our own, in Rust, runs in the background)
    keeps claude and codex running when the window closes
 ```
 
 The scene never knows which agent it is showing. Each adapter turns its agent's signals into the same few events: started, working on, needs permission, asked a question, finished, failed, helper started, helper ended, closed. Supporting another agent later means writing one more adapter.
 
-## What we take from the existing app
+## Our terminal engine
 
-The existing app is an open-source Rust project for running many coding agents. It has a terminal app, a desktop app and the existing engine, a background engine made for other apps to use. All three use the Apache 2.0 licence, which allows reuse if we keep the licence and notices.
+A small Rust program that runs separately from the window, so agents keep working when the window closes or the app updates. We write it ourselves, for this app only.
 
-**Recommendation: use the existing engine as our terminal engine** and build the office and agent control ourselves.
+**What it does**
 
-| | Our own engine | the existing engine |
-|---|---|---|
-| Agents survive closing the window | We'd have to build it | Yes |
-| Agents survive an app update | We'd have to build it | Yes |
-| Waits while you have a half-typed message | We'd have to build it | Yes, up to 60 seconds by default |
-| Live screen for our terminal view | We'd have to build it | Yes, as raw terminal output |
-| Knows about permissions and questions | Our adapters | Our adapters. The engine only knows what a program reports |
-| Risk | More code to write and maintain | Preview version 0.1. It also includes networking between machines, which we don't need |
+1. Starts `claude` or `codex` in a terminal it owns, and handles typing and resizing.
+2. Remembers each terminal's current screen and a limited amount of history, so a reopened window shows the right thing at once.
+3. Sends live output only for the cubicle that is open, and short text for hover.
+4. Holds a quick reply while you have a half-typed message.
+5. Accepts connections only from your user account, through a private socket file.
+6. Stops when no sessions are left and the window is closed.
 
-The app would ship a fixed version and run it in its own separate session, so it never mixes with a copy you install yourself. We keep it behind one small interface. If step 1 shows a problem, we switch to our own engine without touching the rest.
+**What it leaves out:** networking, other computers, split panes and its own command-line interface. Leaving these out keeps it small, light and easier to test.
 
-**Other ideas worth following**
+**If it crashes,** the agents stop too. Chats are saved by Claude Code and Codex, so the app offers to resume them.
 
-- *Desktop app:* clickable Mac notifications, done in a small native part. This shows our notification risk is solvable.
-- *Terminal app:* the exact commands for resuming many agents, useful when adding a third one.
-- *Terminal app:* reading the screen to guess an agent's state. We use this only as a fallback, because events are more reliable.
+### Rules for using other projects
 
-**Why not build the office as a copy add-on?** Its add-ons draw panels inside the existing app's window. That would be quicker to try, but you'd depend on their app, layout and release schedule. We'd also have to check whether an animated scene is even possible there.
-
-**What stays different:** the existing app shows lists and panes. Agent Space shows an office you can read at a glance, and its OK button answers one exact request.
+- Other open-source projects are for learning: how they behave, which problems they met, and which approach worked.
+- We design and write our own code. We don't copy their files or rewrite them line by line.
+- If we ever do want a piece of someone's code, we check its licence first and keep the credit it asks for.
+- Libraries we depend on are listed in a standard third-party licences file, as in most apps.
 
 ## How each job works
 
@@ -95,16 +92,16 @@ You get the conversation back, but not commands that were still running, or one-
 
 | Problem | Why | What we do |
 |---|---|---|
-| Quitting or restarting | Agents must not die with the window | the existing engine keeps them running. After a Mac restart, chats are resumed, but work in progress is lost |
-| Depending on the existing engine | It's an early version run by another team | Ship a fixed version, keep it behind one interface, and have our own engine as the backup plan |
+| Quitting or restarting | Agents must not die with the window | The engine keeps them running. After a Mac restart, chats are resumed, but work in progress is lost |
+| Writing our own engine | Keeping terminals alive and redrawing them exactly is detailed work | Keep it small, use proven libraries for the terminal basics, and test it with real Claude and Codex screens in step 1 |
 | Codex's server | If it stops, every Codex cubicle loses its connection | Restart it and rejoin the chats, which are saved on disk |
 | Updates can break things | Codex labels its server command experimental, and some Claude files are undocumented | Keep each agent's code in its adapter, run `probes/` against new versions, and fall back to a plain terminal if a check fails |
 | Memory | Claude Code sessions measured 259 and 333 MB. Codex measured 85 to 135 MB per terminal, plus about 230 MB once for its server | Start Codex only when needed. Offer to close cubicles that have been idle for long, since they can be resumed |
 | Sessions outside the office | Another app's terminal can't be shown or typed into reliably | Claude sessions show state only, after you allow one settings change. Codex chats appear in the list to bring in, without live state |
 | OK button safety | A newer request could replace the one on screen | Each OK carries the request's own ID, and expired ones are refused |
-| Quick reply mixing with a half-typed message | Both use the same input line | the existing engine waits until the draft is sent or cleared |
+| Quick reply mixing with a half-typed message | Both use the same input line | The engine waits until the draft is sent or cleared |
 | Plain-text questions | Both agents report them as finished | Show "Ready to review" with the last line, no alert |
-| Clickable notifications | Tauri's standard support may not report clicks on a Mac | Write a small native part, as the existing app does |
+| Clickable notifications | Tauri's standard support may not report clicks on a Mac | Write a small native part |
 | Selling it later | Each company has rules on using its sign-in inside other products | Fine to plan for personal use. Check both sets of terms before any paid version |
 
 ## Security
@@ -119,10 +116,11 @@ You get the conversation back, but not commands that were still running, or one-
 
 ```
 agent-space/
+  engine/src/    background terminals, screens, private socket
   src-tauri/src/
     core/        session list, states, saved layout
     adapters/    claude.rs, codex.rs, one shared interface
-    engine.rs    the one interface to the existing engine
+    engine.rs    connection to the engine
     notify.rs    alerts and clicks
   src/
     scene/       canvas, movement, theme loader
@@ -133,16 +131,16 @@ agent-space/
   probes/        checks against real Claude Code and Codex
 ```
 
-Main libraries: Tauri 2 (version 3 is still an early test release), the existing engine for terminals, xterm.js for display, React with TypeScript and Vite. Each project gets an `npm run check` that covers TypeScript and Rust.
+Main libraries: Tauri 2 (version 3 is still an early test release), `portable-pty` for running terminals, `alacritty_terminal` for remembering their screens, xterm.js for display, React with TypeScript and Vite. Each project gets an `npm run check` that covers TypeScript and Rust.
 
 ## Build steps
 
 Each step ends with something you can use, and with a check that must pass.
 
 ### Step 1: one real Claude session
-- Tauri window, one Claude session hosted by the existing engine, typing, resizing, copy and paste.
+- The engine, a Tauri window and one Claude session, with typing, resizing, copy and paste.
 - Close and reopen the window while the agent is working.
-- **Passes when** a normal task feels the same as in Terminal, the agent survives closing the window, and memory and CPU are measured. If the existing engine fails here, we use our own engine.
+- **Passes when** a normal task feels the same as in Terminal, the agent survives closing the window, and memory and CPU are measured.
 
 ### Step 2: raised hands
 - Claude events, states, OK button, notification that opens the right session.
