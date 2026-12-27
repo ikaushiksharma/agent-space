@@ -48,7 +48,7 @@ If a feature doesn't support one of these four, it can wait.
 | Response | Reply inside the app |
 | Terminal | Hover to peek, click to see and use it |
 | Input | Typing and an OK button for now |
-| Helpers | Shown as small robots near the desk |
+| Helpers | Shown as small robots near the desk, labelled with their task. The open session and the hover view show what each one is doing |
 | Closed session | The agent leaves and the desk becomes free |
 | Usage | Visible all day, smooth and light on memory |
 | Form | A Mac app, not a website |
@@ -130,7 +130,7 @@ An agent that needs you stays at its desk, turns red and raises its hand. It nev
 ### Our style
 
 - An angled, cutaway view of one floor, like a small model on your desk.
-- Light, warm colours with dark outlines. Each project has its own floor and clothing colour.
+- Light, warm colours with dark outlines, and a night version with glowing screens. It follows the Mac's setting, or stays light or dark if you choose that. Each project has its own floor and clothing colour.
 - Round-headed characters with simple faces.
 - Red is used only for "needs you".
 - Pixel lettering for titles, buttons and room names. Names, messages and terminals use normal fonts.

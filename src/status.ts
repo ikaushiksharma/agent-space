@@ -25,6 +25,9 @@ const labels: Record<Status["activity"], string> = {
 
 export const stateLabel = (status: Status) => (needsYou(status) ? "Needs you" : labels[status.activity]);
 
+/** "1 helper", or nothing without any. */
+export const helperCount = (count: number) => (count ? `${count} helper${count === 1 ? "" : "s"}` : "");
+
 export function duration(since: number, now: number) {
   const minutes = Math.floor(Math.max(0, now - since) / 60_000);
   if (minutes < 1) return "just now";

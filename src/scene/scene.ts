@@ -1,6 +1,8 @@
 // The office in the window: camera, name tags, pointer, and drawing only when something changes.
 import { type Agent, Office, type Person } from "./office";
-import { bounds, floorAt, Painter, type Point, project } from "./painter";
+import { night } from "../appearance";
+import { helperCount } from "../status";
+import { bounds, floorAt, Painter, type Point, project, robotPlaces } from "./painter";
 import { theme } from "./theme";
 
 export type Target = { agent: string } | { desk: { project: string | null } } | null;
@@ -15,6 +17,8 @@ interface Tag {
   text: string;
   width: number;
   height: number;
+  /** Whose tag it is. Clicking it opens that agent. */
+  agent?: string;
 }
 
 /** Milliseconds between pictures while someone walks. */
@@ -29,6 +33,7 @@ const REST = 1700;
 /** While a session is open beside the office, you are looking there. */
 const REST_ASIDE = 5000;
 const PERSON_HEIGHT = 34;
+const ROBOT_HEIGHT = 16;
 const RAISED_HAND = 9;
 /** Below this many points per drawn pixel, room names would cover their rooms. */
 const READABLE = 1.4;
@@ -55,7 +60,7 @@ export class Scene {
   private selected: string | null = null;
   /** Someone new is about to come in. */
   private isExpecting = false;
-  private shown: { x: number; y: number; id: string }[] = [];
+  private shown: { x: number; y: number; id: string; height: number }[] = [];
 
   private burst = 0;
   private timer = 0;
@@ -192,27 +197,36 @@ export class Scene {
 
   private placeTags(toWindow: (point: Point) => Point) {
     const used = new Set<string>();
-    const place = (key: string, className: string, text: string, at: Point, isCentered: boolean) => {
+    const place = (key: string, className: string, text: string, at: Point, isCentered: boolean, agent?: string) => {
       used.add(key);
       const tag = this.tag(key, className, text);
+      tag.agent = agent;
       const left = isCentered ? at.x - tag.width / 2 : at.x;
       tag.element.style.transform = `translate(${Math.round(left)}px, ${Math.round(at.y - (isCentered ? tag.height : 0))}px)`;
     };
 
     const css = this.scale / devicePixelRatio;
     const hasNames = css >= READABLE;
+    const projectNames: (Point & { width: number; height: number })[] = [];
     this.office.studios.forEach((studio, index) => {
       const [x, z] = theme.studio.label as [number, number];
       if (!studio || !hasNames) return;
       const at = toWindow(project(index * theme.pitch + x, z));
-      place(`studio ${index}`, "room", studio.project.split("/").filter(Boolean).at(-1) ?? "", at, false);
+      const name = studio.project.split("/").filter(Boolean).at(-1) ?? "";
+      place(`studio ${index}`, "room", name, at, false);
+      const { width, height } = this.tag(`studio ${index}`, "room", name);
+      projectNames[index] = { ...at, width, height };
     });
     for (const [key, room] of hasNames ? Object.entries(theme.rooms) : []) {
       place(`room ${key}`, "room", room.name, toWindow(project(room.label[0]!, room.label[1]!)), false);
     }
 
     const people = [...this.office.people.values()].filter((person) => !person.leaving);
-    this.shown = people.map((person) => ({ id: person.agent.id, ...toWindow(project(person.x, person.z)) }));
+    this.shown = people.flatMap((person) => {
+      const { id } = person.agent;
+      const robots = robotPlaces(person).map(({ x, z }) => ({ id, height: ROBOT_HEIGHT, ...toWindow(project(x, z)) }));
+      return [...robots, { id, height: PERSON_HEIGHT, ...toWindow(project(person.x, person.z)) }];
+    });
     const boxes: { x: number; y: number; width: number; height: number }[] = [];
     const isUrgent = (person: Person) => Number(person.agent.state === "needs-you");
     for (const person of people.toSorted((a, b) => isUrgent(b) - isUrgent(a))) {
@@ -231,7 +245,22 @@ export class Scene {
         at.y = other.y - other.height - 5;
       }
       boxes.push({ ...at, width, height });
-      place(`agent ${id}`, className, name + line, at, true);
+      place(`agent ${id}`, className, name + line, at, true, id);
+    }
+    for (const person of hasNames ? people : []) {
+      const { id, helpers } = person.agent;
+      const places = robotPlaces(person);
+      const [first, last] = [places[0], places.at(-1)];
+      if (!first || !last) continue;
+      // On the floor in front of them, where it covers nobody.
+      const text = helpers.length === 1 ? helpers[0]! : helperCount(helpers.length);
+      const at = toWindow(project((first.x + last.x) / 2, last.z));
+      const { width, height } = this.tag(`helpers ${id}`, "tag helper", text);
+      at.y += height + 5 * css;
+      const name = projectNames[person.studio];
+      const isOnName = name && at.y > name.y && at.y - height < name.y + name.height && at.x - width / 2 < name.x + name.width;
+      if (isOnName) at.x = name.x + name.width + 6 + width / 2;
+      place(`helpers ${id}`, "tag helper", text, at, true, id);
     }
     for (const [key, tag] of this.tags) {
       if (used.has(key)) continue;
@@ -255,6 +284,7 @@ export class Scene {
   private listen() {
     const { canvas } = this;
     const { signal } = this.stop;
+    night.addEventListener("change", () => this.redraw(), { signal });
     let pressed: { x: number; y: number; center: Point; dragged: boolean } | null = null;
     let pinch = 0;
     const position = (event: MouseEvent) => {
@@ -309,14 +339,14 @@ export class Scene {
   }
 
   private targetAt(at: Point): Target {
-    for (const [key, { element, width, height }] of this.tags) {
-      if (!key.startsWith("agent ")) continue;
+    for (const { element, width, height, agent } of this.tags.values()) {
+      if (!agent) continue;
       const { m41: left, m42: top } = new DOMMatrix(element.style.transform);
-      if (at.x >= left && at.x <= left + width && at.y >= top && at.y <= top + height) return { agent: key.slice(6) };
+      if (at.x >= left && at.x <= left + width && at.y >= top && at.y <= top + height) return { agent };
     }
     const css = this.scale / devicePixelRatio;
     const near = this.shown.findLast(
-      ({ x, y }) => Math.abs(at.x - x) < 11 * css && at.y < y + 4 * css && at.y > y - PERSON_HEIGHT * css,
+      ({ x, y, height }) => Math.abs(at.x - x) < 11 * css && at.y < y + 4 * css && at.y > y - height * css,
     );
     if (near) return { agent: near.id };
 
@@ -340,4 +370,4 @@ export class Scene {
 }
 
 const isBusy = (person: Person) =>
-  person.agent.state === "working" || person.agent.state === "needs-you" || person.agent.helpers > 0;
+  person.agent.state === "working" || person.agent.state === "needs-you" || person.agent.helpers.length > 0;

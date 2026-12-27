@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 
 import type { Session } from "./engine";
 import { theme } from "./scene/theme";
-import { agentNames, duration, folderName, needsYou, sessionName, stateLabel } from "./status";
+import { agentNames, duration, folderName, helperCount, needsYou, sessionName, stateLabel } from "./status";
 
 interface Props {
   sessions: Session[];
@@ -37,6 +37,8 @@ export function SessionBar({ sessions, colors, selected, now, onSelect, onNew }:
           const { status, cwd, agent } = session;
           const className = `${session.session === selected ? "selected" : ""} ${needsYou(status) ? "needs-you" : ""}`;
           const time = status.since > 0 ? `, ${duration(status.since, now)}` : "";
+          // No room for both, and the open session shows the time.
+          const helpers = !needsYou(status) && status.helpers.length > 0 && `, ${helperCount(status.helpers.length)}`;
           return (
             <li key={session.session}>
               <button
@@ -47,7 +49,7 @@ export function SessionBar({ sessions, colors, selected, now, onSelect, onNew }:
                 <i style={{ background: theme.colors[colors.get(cwd) ?? 0] }} />
                 <strong>{sessionName(session)}</strong>
                 <kbd>{index < 9 && `⌘${index + 1}`}</kbd>
-                <small>{stateLabel(status) + time}</small>
+                <small>{stateLabel(status) + (helpers || time)}</small>
               </button>
             </li>
           );

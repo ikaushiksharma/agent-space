@@ -7,7 +7,7 @@ use std::io::{self, Read, Write};
 
 use serde::{Deserialize, Serialize};
 
-pub const VERSION: u32 = 3;
+pub const VERSION: u32 = 4;
 const MAX_FRAME: usize = 8 * 1024 * 1024;
 
 const JSON: u8 = 0;
@@ -114,9 +114,36 @@ pub struct Status {
     pub prompt: Option<String>,
     /// The current step while working, the last line when finished, the reason when failed.
     pub detail: Option<String>,
-    pub helpers: Vec<String>,
+    pub helpers: Vec<Helper>,
     /// The hand is up while this is not empty.
     pub requests: Vec<Request>,
+}
+
+/// Another agent that a session's agent started for a part of the work.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(from = "AnyHelper")]
+pub struct Helper {
+    /// Its task, or what kind of helper it is.
+    pub name: String,
+    /// What it is doing right now.
+    pub step: Option<String>,
+}
+
+/// Up to version 3 a helper was only a name, and a newer app still has to list those sessions.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum AnyHelper {
+    Name(String),
+    Full { name: String, step: Option<String> },
+}
+
+impl From<AnyHelper> for Helper {
+    fn from(helper: AnyHelper) -> Self {
+        match helper {
+            AnyHelper::Name(name) => Self { name, step: None },
+            AnyHelper::Full { name, step } => Self { name, step },
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, Default, Serialize, Deserialize, PartialEq)]
@@ -258,6 +285,16 @@ fn invalid(message: &'static str) -> io::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn helpers_of_earlier_versions_are_understood() {
+        let step = Some("Reading a.md".to_owned());
+        let expected = [Helper { name: "fork".into(), step: None }, Helper { name: "Fix the docs".into(), step }];
+        let sent = r#"["fork", { "name": "Fix the docs", "step": "Reading a.md" }]"#;
+        assert_eq!(serde_json::from_str::<Vec<Helper>>(sent).unwrap(), expected);
+        let again = serde_json::to_string(&expected).unwrap();
+        assert_eq!(serde_json::from_str::<Vec<Helper>>(&again).unwrap(), expected);
+    }
 
     #[test]
     fn frames_survive_a_round_trip() {

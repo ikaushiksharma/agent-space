@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::{Context, Result, ensure};
 
-use crate::protocol::{Activity, Answer, Request, RequestKind, Status};
+use crate::protocol::{Activity, Answer, Helper, Request, RequestKind, Status};
 
 /// Sends the answer to the agent that is waiting for it.
 pub type Reply = Box<dyn FnOnce(Answer) + Send>;
@@ -34,6 +34,11 @@ pub enum Event {
     },
     Failed(String),
     Interrupted,
+    /// The agent asks for a helper. The helper itself only tells its kind when it starts.
+    HelperPlanned {
+        kind: String,
+        task: String,
+    },
     HelperStarted {
         id: String,
         name: String,
@@ -64,11 +69,15 @@ pub struct Ask {
     pub hidden: bool,
 }
 
+const WAITING: &str = "Waiting for helpers";
+
 #[derive(Default)]
 pub struct Tracker {
     status: Status,
     open: Vec<Open>,
-    helpers: Vec<(String, String)>,
+    helpers: Vec<(String, Helper)>,
+    /// Kind and task of helpers that were asked for and have not started yet.
+    planned: Vec<(String, String)>,
     title_waits: bool,
 }
 
@@ -154,11 +163,13 @@ impl Tracker {
             }
             Event::Step { helper, text } => {
                 self.close(|open| open.call.is_none());
-                let text = match helper {
-                    Some(id) => format!("{}: {text}", self.helper_name(&id)),
-                    None => text,
-                };
-                self.set(Activity::Working, Some(text));
+                let Some(id) = helper else { return self.set(Activity::Working, Some(text)) };
+                // Helpers we were never told about are the agent's own business.
+                let Some((_, helper)) = self.helpers.iter_mut().find(|(known, _)| *known == id) else { return };
+                helper.step = Some(text);
+                if self.status.activity != Activity::Working {
+                    self.set(Activity::Working, Some(WAITING.into()));
+                }
             }
             Event::Ask(_) => {}
             Event::ToolDone { helper, call } => {
@@ -185,8 +196,9 @@ impl Tracker {
             }
             Event::Finished { text, more } => {
                 self.close(|open| open.helper.is_none());
+                self.planned.clear();
                 if more {
-                    self.set(Activity::Working, Some("Waiting for helpers".into()));
+                    self.set(Activity::Working, Some(WAITING.into()));
                 } else {
                     self.set(Activity::Finished, text);
                 }
@@ -199,7 +211,15 @@ impl Tracker {
                 self.close(|open| open.helper.is_none());
                 self.set(Activity::Idle, None);
             }
-            Event::HelperStarted { id, name } => self.helpers.push((id, name)),
+            Event::HelperPlanned { kind, task } => {
+                self.set(Activity::Working, Some(format!("Starting a helper: {task}")));
+                self.planned.push((kind, task));
+            }
+            Event::HelperStarted { id, name } => {
+                let planned = self.planned.iter().position(|(kind, _)| *kind == name);
+                let name = planned.map_or(name, |at| self.planned.remove(at).1);
+                self.helpers.push((id, Helper { name, step: None }));
+            }
             Event::HelperEnded(ended) => {
                 self.close(|open| open.helper.as_ref() == Some(&ended));
                 self.helpers.retain(|(id, _)| *id != ended);
@@ -208,6 +228,7 @@ impl Tracker {
             Event::NewChat { name } => {
                 self.close(|_| true);
                 self.helpers.clear();
+                self.planned.clear();
                 self.status = Status { activity: Activity::Idle, name, since: self.status.since, ..Status::default() };
             }
             Event::Title { working, name } => {
@@ -244,14 +265,14 @@ impl Tracker {
     }
 
     fn helper_name(&self, id: &str) -> String {
-        self.helpers.iter().find(|(known, _)| known == id).map_or("Helper", |(_, name)| name).to_owned()
+        self.helpers.iter().find(|(known, _)| known == id).map_or("Helper", |(_, helper)| &helper.name).to_owned()
     }
 
     fn change(&mut self, change: impl FnOnce(&mut Self)) -> bool {
         let before = self.status.clone();
         change(self);
         self.status.requests = self.open.iter().map(|open| open.request.clone()).collect();
-        self.status.helpers = self.helpers.iter().map(|(_, name)| name.clone()).collect();
+        self.status.helpers = self.helpers.iter().map(|(_, helper)| helper.clone()).collect();
         let hand = |status: &Status| !status.requests.is_empty();
         if self.status.activity != before.activity || hand(&self.status) != hand(&before) || before.since == 0 {
             let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
@@ -362,6 +383,35 @@ mod tests {
         tracker.apply(title(false));
         tracker.apply(title(true));
         assert!(!hand_up(&tracker));
+    }
+
+    #[test]
+    fn helpers_are_named_after_their_task_and_have_steps_of_their_own() {
+        let (mut tracker, _) = working();
+        for task in ["Fix the docs", "Check the links"] {
+            tracker.apply(Event::HelperPlanned { kind: "fork".into(), task: task.into() });
+        }
+        for (id, name) in [("a", "fork"), ("b", "fork"), ("c", "Explore")] {
+            tracker.apply(Event::HelperStarted { id: id.into(), name: name.into() });
+        }
+        tracker.apply(Event::Step { helper: None, text: "Editing a.ts".into() });
+        tracker.apply(Event::Step { helper: Some("a".into()), text: "Editing README.md".into() });
+
+        let status = tracker.status();
+        let names: Vec<_> = status.helpers.iter().map(|helper| helper.name.as_str()).collect();
+        assert_eq!(names, ["Fix the docs", "Check the links", "Explore"]);
+        assert_eq!(status.helpers[0].step.as_deref(), Some("Editing README.md"));
+        assert_eq!(status.detail.as_deref(), Some("Editing a.ts"), "the agent's own step stays");
+
+        tracker.apply(Event::HelperEnded("a".into()));
+        assert_eq!(tracker.status().helpers.len(), 2);
+    }
+
+    #[test]
+    fn a_helper_nobody_announced_does_not_look_like_work() {
+        let (mut tracker, _) = working();
+        tracker.apply(Event::Finished { text: Some("Done.".into()), more: false });
+        assert!(!tracker.apply(Event::Step { helper: Some("own".into()), text: "Reading a.ts".into() }));
     }
 
     #[test]

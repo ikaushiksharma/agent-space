@@ -7,7 +7,8 @@
   --page: #e9dfce;
   --raised: #e6dac5;
   --hover: #dccdb3;
-  --line: #cdbda3;
+  /* Lines around everything. */
+  --frame: #2c2a33;
   --sheet: #fffdf8;
   --need: #cf3a26;
   --need-fill: #b8301e;
@@ -16,5 +17,22 @@
   --focus: #2f6f73;
   --title-font: "Jersey 10", -apple-system, system-ui, sans-serif;
   /* Stepped corners, like the drawings. */
-  --edge: 0 -3px var(--ink), 0 3px var(--ink), -3px 0 var(--ink), 3px 0 var(--ink);
+  --edge: 0 -3px var(--frame), 0 3px var(--frame), -3px 0 var(--frame), 3px 0 var(--frame);
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #ece6da;
+    --soft: #aaa3b0;
+    --paper: #2a2734;
+    --page: #1b1923;
+    --raised: #383444;
+    --hover: #474255;
+    --frame: #0f0e14;
+    --sheet: #211f29;
+    --need: #e2553f;
+    --need-paper: #43252a;
+    --warn-paper: #443a28;
+    --focus: #79b8b3;
+  }
 }

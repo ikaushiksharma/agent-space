@@ -18,10 +18,22 @@ const shades = new THREE.DataTexture(new Uint8Array([120, 190, 255]), 3, 1, THRE
 shades.minFilter = shades.magFilter = THREE.NearestFilter;
 shades.needsUpdate = true;
 
+const SKY = "#bfe0e4";
+const NIGHT_SKY = "#33457a";
+
+let isNight = false;
 const materials = new Map<Color, THREE.Material>();
+
+/** Everything built after this belongs to the day or the night. */
+export function setNight(night: boolean) {
+  isNight = night;
+  materials.clear();
+}
+
 function material(color: Color) {
   let found = materials.get(color);
-  if (!found) materials.set(color, (found = new THREE.MeshToonMaterial({ color, gradientMap: shades })));
+  const seen = isNight && color === SKY ? NIGHT_SKY : color;
+  if (!found) materials.set(color, (found = new THREE.MeshToonMaterial({ color: seen, gradientMap: shades })));
   return found;
 }
 
@@ -99,7 +111,7 @@ export function studioRoom(color: { floor: Color; cloth: Color }) {
   b.wall(PITCH, 0.4, PITCH / 2, -11.1, 3);
   for (const x of [3, 8.4]) {
     b.box(INK, 2.5, 1.45, 0.1, x, 1.15, -10.86);
-    b.box("#bfe0e4", 2.2, 1.15, 0.12, x, 1.3, -10.84);
+    b.box(SKY, 2.2, 1.15, 0.12, x, 1.3, -10.84);
     b.box(CREAM, 0.12, 1.15, 0.14, x, 1.3, -10.82);
   }
   studio.desks.forEach((x, index) => {
@@ -388,5 +400,6 @@ function robot(frame: number, cloth: Color) {
   body.box("#8b8794", 0.5, 0.14, 0.42, 0, 0, 0);
   body.box(cloth, 0.1, 0.2, 0.1, 0, 0.64, 0);
   b.group.rotation.y = 0.4;
+  b.group.scale.setScalar(1.5);
   return b.group;
 }

@@ -19,14 +19,30 @@ camera.position.set(...toCamera).multiplyScalar(FAR / 2);
 camera.lookAt(0, 0, 0);
 
 const scene = new THREE.Scene();
-scene.add(new THREE.HemisphereLight("#fff8ec", "#b9a58c", 1.75));
-const sun = new THREE.DirectionalLight("#fff0d6", 2.1);
+const sky = new THREE.HemisphereLight();
+scene.add(sky);
+const sun = new THREE.DirectionalLight();
 sun.position.set(-16, 30, 16).multiplyScalar(1.6);
 sun.castShadow = true;
 sun.shadow.mapSize.set(4096, 4096);
 sun.shadow.normalBias = 0.05;
 Object.assign(sun.shadow.camera, { left: -45, right: 45, top: 45, bottom: -45, far: 150 });
 scene.add(sun);
+
+/** Every image is made once for each. The night's file names start with `night-`. */
+const lights = [
+  { prefix: "", sky: "#fff8ec", ground: "#b9a58c", ambient: 1.75, sun: "#fff0d6", direct: 2.1, people: 1 },
+  { prefix: "night-", sky: "#c3c4ee", ground: "#5b5378", ambient: 0.72, sun: "#dcd2f0", direct: 0.62, people: 1.7 },
+];
+
+function light({ prefix, ...now }: (typeof lights)[number]) {
+  sky.color.set(now.sky);
+  sky.groundColor.set(now.ground);
+  sky.intensity = now.ambient;
+  sun.color.set(now.sun);
+  sun.intensity = now.direct;
+  models.setNight(prefix !== "");
+}
 
 const nearest = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter };
 const drawn = new THREE.WebGLRenderTarget(SIZE, SIZE, { ...nearest, type: THREE.HalfFloatType });
@@ -183,7 +199,7 @@ const moved = (object: THREE.Object3D, x: number) => {
   return object;
 };
 
-async function render() {
+async function render({ prefix, people: brightness }: (typeof lights)[number]) {
   const sprites: Sprite[] = [];
   const save = (name: string, object: THREE.Object3D, around?: Around) => sprites.push(crop(name, shoot(object, around)));
 
@@ -213,6 +229,9 @@ async function render() {
   const office = pack(sprites);
   const files: Record<string, HTMLCanvasElement> = { "office.png": office.made };
   let frames: Record<string, number[]> = {};
+  // People have to stand out from a dark room.
+  sky.intensity *= brightness;
+  sun.intensity *= brightness;
   projectColors.forEach(({ cloth }, index) => {
     const sheet = people(cloth);
     files[`people-${index}.png`] = sheet.made;
@@ -242,12 +261,20 @@ async function render() {
   for (const [name, made] of Object.entries(files)) {
     const png = await new Promise<Blob | null>((resolve) => made.toBlob(resolve));
     if (!png) throw new Error(`could not save ${name}`);
-    await send(name, png);
+    await send(prefix + name, png);
   }
-  await send("theme.json", `${JSON.stringify(theme, (_, value) => (typeof value === "number" ? Math.round(value * 1e6) / 1e6 : value), 1)}\n`);
+  // The night has the same shapes, so its places are the same.
+  if (!prefix) await send("theme.json", `${JSON.stringify(theme, (_, value) => (typeof value === "number" ? Math.round(value * 1e6) / 1e6 : value), 1)}\n`);
 }
 
-render().then(
+async function renderAll() {
+  for (const time of lights) {
+    light(time);
+    await render(time);
+  }
+}
+
+renderAll().then(
   () => fetch("/save/done", { method: "POST" }),
   (error) => fetch("/save/failed", { method: "POST", body: String(error?.stack ?? error) }),
 );

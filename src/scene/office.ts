@@ -13,7 +13,8 @@ export interface Agent {
   color: number;
   name: string;
   state: AgentState;
-  helpers: number;
+  /** What each helper was asked to do. */
+  helpers: string[];
 }
 
 interface Point {

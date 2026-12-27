@@ -112,6 +112,11 @@ fn meaning(hook: Hook) -> Option<Event> {
     Some(match hook.hook_event_name.as_str() {
         // Claude also sends itself prompts, such as "a helper finished".
         "UserPromptSubmit" => Event::Prompt((!hook.prompt.starts_with('<')).then(|| visible(&hook.prompt))),
+        "PreToolUse" if helper.is_none() && hook.tool_name == "Agent" => {
+            let field = |name: &str| hook.tool_input[name].as_str().and_then(first_line);
+            let kind = field("subagent_type").unwrap_or_else(|| "general-purpose".into());
+            Event::HelperPlanned { task: field("description").unwrap_or_else(|| kind.clone()), kind }
+        }
         "PreToolUse" => Event::Step { helper, text: step(&hook.tool_name, &hook.tool_input) },
         "PostToolUse" | "PostToolUseFailure" => {
             Event::ToolDone { helper, call: call(&hook.tool_name, &hook.tool_input) }
@@ -240,6 +245,9 @@ mod tests {
         let stop = json!({ "hook_event_name": "Stop", "last_assistant_message": "\nStarted.\nMore",
             "background_tasks": [{ "type": "subagent" }] });
         assert_eq!(read(stop), Some(Event::Finished { text: Some("Started.".into()), more: true }));
+        let start = json!({ "hook_event_name": "PreToolUse", "tool_name": "Agent",
+            "tool_input": { "subagent_type": "fork", "description": "Fix the docs", "prompt": "…" } });
+        assert_eq!(read(start), Some(Event::HelperPlanned { kind: "fork".into(), task: "Fix the docs".into() }));
         let own = json!({ "hook_event_name": "SubagentStart", "agent_id": "x", "agent_type": "" });
         assert_eq!(read(own), None);
         let note = json!({ "hook_event_name": "UserPromptSubmit", "prompt": "<task-notification>…" });

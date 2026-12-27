@@ -11,7 +11,7 @@ const agent = (id: string, project: string, state: AgentState = "working"): Agen
   color: 0,
   name: id,
   state,
-  helpers: 0,
+  helpers: [],
 });
 const settle = (office: Office) => {
   for (let i = 0; i < 400 && office.step(0.1); i++);

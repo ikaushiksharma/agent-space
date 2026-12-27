@@ -2,6 +2,7 @@ import { Terminal } from "@xterm/xterm";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { attachSession, detachSession, listSessions, type Session } from "./engine";
+import { Helpers } from "./Helpers";
 import { duration, stateLabel } from "./status";
 
 interface Props {
@@ -38,6 +39,7 @@ export function Peek({ session: { session, status }, x, y }: Props) {
       </p>
       {status.prompt && <p>You asked: {status.prompt}</p>}
       {status.detail && <p>{status.detail}</p>}
+      <Helpers helpers={status.helpers} />
       <pre>{lines.join("\n")}</pre>
     </div>
   );

@@ -23,9 +23,17 @@ export interface Status {
   /** Your latest request. */
   prompt: string | null;
   detail: string | null;
-  helpers: string[];
+  helpers: Helper[];
   /** The hand is up while this is not empty. */
   requests: Request[];
+}
+
+/** Another agent that this session's agent started for a part of the work. */
+export interface Helper {
+  /** Its task, or what kind of helper it is. */
+  name: string;
+  /** What it is doing right now. */
+  step: string | null;
 }
 
 export interface Request {

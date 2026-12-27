@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 
+import { type Appearance, appearances, applyAppearance, savedAppearance } from "./appearance";
 import type { Session } from "./engine";
 import { Peek } from "./Peek";
 import type { Agent } from "./scene/office";
@@ -23,19 +24,26 @@ interface Props {
 /** Long enough that crossing the office with the pointer opens nothing. */
 const PEEK_DELAY = 250;
 
+const looks: Record<Appearance, { icon: string; name: string }> = {
+  auto: { icon: "◐", name: "Colours: same as your Mac" },
+  light: { icon: "☀\uFE0E", name: "Colours: light" },
+  dark: { icon: "☾\uFE0E", name: "Colours: dark" },
+};
+
 const agentOf = (session: Session, colors: Props["colors"]): Agent => ({
   id: session.session,
   project: session.cwd,
   color: colors.get(session.cwd) ?? 0,
   name: sessionName(session),
   state: needsYou(session.status) ? "needs-you" : session.status.activity,
-  helpers: session.status.helpers.length,
+  helpers: session.status.helpers.map((helper) => helper.name),
 });
 
 export function OfficeView({ sessions, colors, selected, isStarting, ...actions }: Props) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const names = useRef<HTMLDivElement>(null);
   const scene = useRef<Scene>(null);
+  const [appearance, setAppearance] = useState(savedAppearance);
   const [hovered, setHovered] = useState<{ id: string; x: number; y: number } | null>(null);
   const latest = useRef(actions);
   latest.current = actions;
@@ -72,6 +80,12 @@ export function OfficeView({ sessions, colors, selected, isStarting, ...actions 
     if (sessions) scene.current?.update(sessions.map((session) => agentOf(session, colors)), selected, isStarting);
   }, [sessions, colors, selected, isStarting]);
 
+  function changeAppearance() {
+    const next = appearances[(appearances.indexOf(appearance) + 1) % appearances.length]!;
+    setAppearance(next);
+    applyAppearance(next).catch(console.error);
+  }
+
   const waiting = sessions?.filter((session) => needsYou(session.status)).length ?? 0;
   const peeked = sessions?.find((session) => session.session === hovered?.id && session.session !== selected);
 
@@ -80,6 +94,9 @@ export function OfficeView({ sessions, colors, selected, isStarting, ...actions 
       <canvas ref={canvas} role="img" aria-label={`Office with ${sessions?.length ?? 0} agents. ${waiting} need you.`} />
       <div className="names" ref={names} aria-hidden="true" />
       <div className="view">
+        <button className="look" onClick={changeAppearance} title={looks[appearance].name} aria-label={looks[appearance].name}>
+          {looks[appearance].icon}
+        </button>
         <button aria-label="Zoom out" title="Zoom out" onClick={() => scene.current?.zoom(-1)}>
           −
         </button>

@@ -4,6 +4,7 @@ import { Terminal } from "@xterm/xterm";
 import "@xterm/xterm/css/xterm.css";
 import { useEffect, useRef } from "react";
 
+import { night } from "./appearance";
 import { attachSession, detachSession, resizeSession, sendInput } from "./engine";
 
 interface Props {
@@ -11,7 +12,7 @@ interface Props {
   onError: (message: string) => void;
 }
 
-const theme = {
+const light = {
   background: "#fffdf8",
   foreground: "#2c2a33",
   cursor: "#2c2a33",
@@ -35,6 +36,31 @@ const theme = {
   brightWhite: "#2c2a33",
 };
 
+const dark: typeof light = {
+  background: "#211f29",
+  foreground: "#ece6da",
+  cursor: "#ece6da",
+  cursorAccent: "#211f29",
+  selectionBackground: "#4d475c",
+  black: "#3a3646",
+  red: "#ee7a66",
+  green: "#94bd80",
+  yellow: "#deb469",
+  blue: "#85b3d6",
+  magenta: "#c79cc2",
+  cyan: "#7cc0ba",
+  white: "#cfc8bd",
+  brightBlack: "#8f8898",
+  brightRed: "#ff9683",
+  brightGreen: "#abd297",
+  brightYellow: "#efc982",
+  brightBlue: "#a0c9e8",
+  brightMagenta: "#dab3d5",
+  brightCyan: "#97d5cf",
+  brightWhite: "#fffaf0",
+};
+const colors = () => (night.matches ? dark : light);
+
 /** The real terminal of one running session. Remount it with a new `key` to show another one. */
 export function TerminalView({ session, onError }: Props) {
   const host = useRef<HTMLDivElement>(null);
@@ -47,7 +73,7 @@ export function TerminalView({ session, onError }: Props) {
       minimumContrastRatio: 4.5,
       scrollback: 5000,
       macOptionIsMeta: true,
-      theme,
+      theme: colors(),
     });
     const fit = new FitAddon();
     terminal.loadAddon(fit);
@@ -61,6 +87,9 @@ export function TerminalView({ session, onError }: Props) {
     }
     fit.fit();
     terminal.focus();
+
+    const recolor = () => (terminal.options.theme = colors());
+    night.addEventListener("change", recolor);
 
     let closed = false;
     const report = (error: unknown) => {
@@ -95,6 +124,7 @@ export function TerminalView({ session, onError }: Props) {
 
     return () => {
       closed = true;
+      night.removeEventListener("change", recolor);
       observer.disconnect();
       input.dispose();
       resized.dispose();

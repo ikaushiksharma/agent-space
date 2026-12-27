@@ -36,12 +36,16 @@ export function bounds(office: Office) {
   };
 }
 
-/** Helpers stand beside their agent's desk, two by two. */
-const robotPlace = (person: Person, index: number) => ({
-  x: person.studio * theme.pitch + theme.studio.desks[person.desk]! + 1.3 + (index % 2) * 0.85,
-  z: theme.studio.seat + 0.9 + (index >> 1) * 0.95,
-});
 const MAX_ROBOTS = 4;
+
+/** Helpers stand beside their agent's desk, two by two. */
+export function robotPlaces({ agent, studio, desk, leaving }: Person) {
+  const count = leaving ? 0 : Math.min(MAX_ROBOTS, agent.helpers.length);
+  return Array.from({ length: count }, (_, index) => ({
+    x: studio * theme.pitch + theme.studio.desks[desk]! + 1.25 + (index % 2) * 1.15,
+    z: theme.studio.seat + 1.1 + (index >> 1) * 1.2,
+  }));
+}
 
 export class Painter {
   private readonly context: CanvasRenderingContext2D;
@@ -74,10 +78,10 @@ export class Painter {
       const owners = people.filter((person) => person.studio === index);
       for (const person of owners) this.screen(person, x);
       const robots = owners.flatMap((person) =>
-        Array.from({ length: person.leaving ? 0 : Math.min(MAX_ROBOTS, person.agent.helpers) }, (_, robot) => {
-          const place = robotPlace(person, robot);
-          return { ...place, draw: () => this.figure(place, `people-${person.agent.color}`, "robot", 0, (tick >> 1) + robot) };
-        }),
+        robotPlaces(person).map((place, robot) => ({
+          ...place,
+          draw: () => this.figure(place, `people-${person.agent.color}`, "robot", 0, (tick >> 1) + robot),
+        })),
       );
       this.sorted([...robots, ...people.filter(isHere).map(this.person)]);
       this.sprite("studio-front", x);
@@ -134,7 +138,7 @@ export class Painter {
     const [first, count] = (pose === "need" ? need : frames[pose]) as [number, number];
     const feet = project(x, z);
     const [left, top] = [Math.round(feet.x) + this.origin.x, Math.round(feet.y) + this.origin.y];
-    const width = pose === "robot" ? 8 : 14;
+    const width = pose === "robot" ? 12 : 14;
     this.context.fillStyle = "rgb(44 42 51 / 0.2)";
     this.context.fillRect(left - width / 2 + 1, top - 2, width, 4);
     this.context.fillRect(left - width / 2 + 3, top - 3, width - 4, 6);

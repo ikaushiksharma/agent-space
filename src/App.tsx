@@ -16,6 +16,7 @@ import {
   startSession,
   stopSession,
 } from "./engine";
+import { Helpers } from "./Helpers";
 import { NewSession } from "./NewSession";
 import { OfficeView } from "./OfficeView";
 import { OldSessions } from "./OldSessions";
@@ -172,6 +173,7 @@ export function App() {
                       {current.status.activity === "working" && "Now: "}
                       {current.status.detail}
                     </p>}
+                  <Helpers helpers={current.status.helpers} />
                 </div>
                 <div className="buttons">
                   <button onClick={() => stopSession(current.session).catch((error) => setNotice(String(error)))}>

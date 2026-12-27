@@ -1,6 +1,6 @@
 /* Layout and parts. Colours, fonts and edges come from the theme. */
 :root {
-  color-scheme: light;
+  color-scheme: light dark;
   font: 14px/1.45 -apple-system, system-ui, sans-serif;
   color: var(--ink);
   background: var(--page);
@@ -18,7 +18,7 @@ button.primary { color: var(--paper); background: var(--ink); }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 4px; }
 
 .app { display: grid; grid-template: "notice notice" auto "office panel" minmax(0, 1fr) "bar bar" auto / minmax(0, 1fr) auto; height: 100%; }
-.notice { grid-area: notice; display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 10px 16px; background: var(--warn-paper); border-bottom: 3px solid var(--ink); }
+.notice { grid-area: notice; display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 10px 16px; background: var(--warn-paper); border-bottom: 3px solid var(--frame); }
 
 .office { grid-area: office; position: relative; min-width: 0; overflow: hidden; }
 .office canvas { position: absolute; left: 0; top: 0; image-rendering: pixelated; touch-action: none; }
@@ -28,22 +28,25 @@ button.primary { color: var(--paper); background: var(--ink); }
 .office .tag { max-width: 190px; padding: 2px 8px 3px; overflow: hidden; text-overflow: ellipsis; text-align: center; font-size: 12.5px; line-height: 1.3; font-weight: 600; background: var(--paper); }
 .office .tag.selected { box-shadow: var(--edge); }
 .office .tag.needs-you { z-index: 1; color: #fff; background: var(--need-fill); box-shadow: var(--edge); }
+.office .tag.helper { max-width: 170px; padding: 1px 6px 2px; font-size: 11.5px; font-weight: 500; background: var(--raised); }
 .office .view { position: absolute; right: 16px; bottom: 16px; display: flex; gap: 9px; }
 .office .view button { min-width: 34px; }
+.office .view .look { padding: 0; font: 18px/1 -apple-system, system-ui, sans-serif; }
 
 .peek { position: absolute; z-index: 2; width: 400px; padding: 10px 12px; pointer-events: none; background: var(--paper); box-shadow: var(--edge); }
 .peek p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--soft); }
 .peek p strong { color: var(--ink); }
 .peek pre { height: 150px; margin: 8px -12px -10px; padding: 8px 12px; overflow: hidden; font: 11.5px/1.5 ui-monospace, Menlo, monospace; white-space: pre; background: var(--sheet); }
 
-.panel { grid-area: panel; display: flex; flex-direction: column; width: 62vw; max-width: 900px; min-height: 0; background: var(--sheet); border-left: 3px solid var(--ink); }
+.panel { grid-area: panel; display: flex; flex-direction: column; width: 62vw; max-width: 900px; min-height: 0; background: var(--sheet); border-left: 3px solid var(--frame); }
 .app.wide .panel { grid-column: 1 / -1; width: 100%; max-width: none; border-left: 0; }
 .app.wide .office { display: none; }
-.panel > header { display: flex; justify-content: space-between; align-items: start; gap: 24px; padding: 14px 18px 12px; background: var(--paper); border-bottom: 3px solid var(--ink); }
+.panel > header { display: flex; justify-content: space-between; align-items: start; gap: 24px; padding: 14px 18px 12px; background: var(--paper); border-bottom: 3px solid var(--frame); }
 .panel > header div { min-width: 0; }
 .panel > header h1, .panel > header p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .panel > header h1 { padding-bottom: 2px; }
 .panel > header p { margin-top: 2px; color: var(--soft); }
+.panel > header p strong { color: var(--ink); font-weight: 600; }
 .panel > header .buttons { display: flex; flex: none; gap: 12px; }
 .terminal { flex: 1; min-height: 0; margin: 10px 4px 10px 14px; }
 
@@ -54,14 +57,14 @@ button.primary { color: var(--paper); background: var(--ink); }
 .request p { margin-top: 8px; }
 .request .row { display: flex; gap: 14px; margin: 14px 3px 0; }
 
-.bar { grid-area: bar; display: flex; background: var(--paper); border-top: 3px solid var(--ink); }
+.bar { grid-area: bar; display: flex; background: var(--paper); border-top: 3px solid var(--frame); }
 .bar button { flex: none; height: 60px; padding: 0 16px; box-shadow: none; }
-.bar > button { border-right: 3px solid var(--ink); }
+.bar > button { border-right: 3px solid var(--frame); }
 .bar > button.waiting { color: #fff; background: var(--need-fill); }
 .bar > p { align-self: center; padding: 0 16px; color: var(--soft); }
 .bar :focus-visible { outline-offset: -4px; }
 .bar ul { display: flex; flex: 1; min-width: 0; margin: 0; padding: 0; overflow-x: auto; list-style: none; scrollbar-width: none; }
-.bar li { flex: 0 1 208px; min-width: 164px; border-right: 3px solid var(--ink); }
+.bar li { flex: 0 1 208px; min-width: 164px; border-right: 3px solid var(--frame); }
 .bar li button { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; align-content: center; align-items: center; column-gap: 8px; width: 100%; padding: 0 12px; text-align: left; font: 12.5px/1.4 -apple-system, system-ui, sans-serif; background: none; }
 .bar li button:hover { background: var(--raised); }
 .bar li button.selected { background: var(--hover); }
@@ -80,10 +83,10 @@ button.primary { color: var(--paper); background: var(--ink); }
 .form label { margin-top: 8px; font-weight: 600; }
 .form .title { display: flex; justify-content: space-between; align-items: start; }
 .form .row { display: flex; align-items: stretch; gap: 14px; margin-right: 3px; }
-.form input, .form textarea { width: 100%; padding: 8px 10px; background: #fff; border: 3px solid var(--ink); border-radius: 0; resize: vertical; }
+.form input, .form textarea { width: 100%; padding: 8px 10px; background: var(--sheet); border: 3px solid var(--frame); border-radius: 0; resize: vertical; }
 .form fieldset { margin: 0; padding: 0; border: 0; }
 .form legend { padding: 0 0 8px; font-weight: 600; }
-.form .choice { display: flex; align-items: center; gap: 8px; margin: 0; padding: 7px 16px 7px 12px; background: var(--raised); border: 3px solid var(--ink); cursor: pointer; }
+.form .choice { display: flex; align-items: center; gap: 8px; margin: 0; padding: 7px 16px 7px 12px; background: var(--raised); border: 3px solid var(--frame); cursor: pointer; }
 .form .choice:has(:checked) { color: var(--paper); background: var(--ink); }
 .form .choice:has(:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
 .form .choice input { width: auto; margin: 0; accent-color: var(--paper); }

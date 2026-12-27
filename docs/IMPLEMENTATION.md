@@ -71,6 +71,8 @@ A small Rust program that runs separately from the window, so agents keep workin
 **Agents**
 
 - Each adapter lists what its agent can do, such as "can approve in the app" or "has helpers". The interface reads that list and never checks for a name like "Claude" or "Codex".
+- A helper's start only tells its kind, such as "fork". Its task comes from the call that asked for it, so the engine matches the two. Helpers of the same kind are matched in the order they were asked for.
+- A helper has its own current step, so it never replaces what the main agent is doing.
 - When a helper needs permission, its main agent's desk raises the hand and shows the helper's name.
 - Event settings are added per session at start. We don't edit your global settings for office sessions.
 
@@ -140,6 +142,7 @@ The relay passes everything on unchanged and reads along. Allow and Deny are sen
 ### How the office is drawn
 
 - `npm run theme` models the rooms and people in 3D, once, and saves them as small images. The app only shows those images.
+- Every image exists for day and night, with the same shapes. Only the set in use is loaded. The window's colours follow `prefers-color-scheme`, which the app sets for the whole window.
 - The office is drawn at its own small size and enlarged in whole steps, so pixels stay sharp and drawing stays cheap.
 - It is drawn from far to near, room by room, so walls and tables hide people correctly.
 - One studio is exactly 112 pixels right and 38 down from the next. That is why any number of studios fits together without a seam.
