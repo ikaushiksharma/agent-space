@@ -2,7 +2,7 @@
 
 Working title. Draft 5, 28 December 2026. Based on an interview with Kaushik and feedback on earlier drafts.
 
-**Changed in draft 5:** pixel art is the first theme, and the office has rooms instead of only desks. The build is described in [IMPLEMENTATION.md](IMPLEMENTATION.md).
+**Changed in draft 5:** pixel art is the first theme, and the office has rooms instead of only cubicles. The build is described in [IMPLEMENTATION.md](IMPLEMENTATION.md).
 
 ## In one paragraph
 

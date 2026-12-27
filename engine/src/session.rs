@@ -1,0 +1,181 @@
+//! One agent in one terminal.
+
+use std::collections::VecDeque;
+use std::io::{Read, Write};
+use std::sync::mpsc::{SyncSender, TrySendError};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::Duration;
+
+use anyhow::{Context, Result, ensure};
+use portable_pty::{CommandBuilder, MasterPty, PtySize, native_pty_system};
+
+use crate::protocol::{Frame, Message, SessionInfo, StartOptions};
+
+/// Enough to rebuild the screen and recent history without holding much memory per agent.
+const HISTORY: usize = 1024 * 1024;
+/// How long an agent gets to save its chat after being asked to stop.
+const STOP_GRACE: Duration = Duration::from_secs(5);
+
+pub type ViewerId = u64;
+
+pub struct Session {
+    pub info: SessionInfo,
+    master: Mutex<Box<dyn MasterPty + Send>>,
+    writer: Mutex<Box<dyn Write + Send>>,
+    output: Arc<Mutex<Output>>,
+}
+
+#[derive(Default)]
+struct Output {
+    history: VecDeque<u8>,
+    viewers: Vec<(ViewerId, SyncSender<Frame>)>,
+    ended: bool,
+}
+
+impl Session {
+    /// Starts the program. `on_exit` runs once, after its last output was delivered.
+    pub fn start(options: StartOptions, on_exit: impl FnOnce(u32) + Send + 'static) -> Result<Self> {
+        ensure!(!options.argv.is_empty(), "no program to start");
+        ensure!(std::path::Path::new(&options.cwd).is_dir(), "folder not found: {}", options.cwd);
+
+        let pair = native_pty_system().openpty(size(options.cols, options.rows))?;
+        let mut child = pair.slave.spawn_command(command(&options)).context("could not start the program")?;
+        drop(pair.slave);
+
+        let mut reader = pair.master.try_clone_reader()?;
+        let writer = pair.master.take_writer()?;
+        let output = Arc::new(Mutex::new(Output::default()));
+        let info =
+            SessionInfo { session: options.session, cwd: options.cwd, argv: options.argv, pid: child.process_id() };
+
+        let (shared, id) = (output.clone(), info.session.clone());
+        thread::Builder::new().name(format!("read {id}")).spawn(move || {
+            let mut buffer = [0; 16 * 1024];
+            while let Ok(count @ 1..) = reader.read(&mut buffer) {
+                shared.lock().unwrap().push(&id, &buffer[..count]);
+            }
+            let code = child.wait().map_or(1, |status| status.exit_code());
+            shared.lock().unwrap().ended = true;
+            on_exit(code);
+        })?;
+
+        Ok(Self { info, master: Mutex::new(pair.master), writer: Mutex::new(writer), output })
+    }
+
+    /// Sends the history and then live output. Both happen under one lock, so nothing is lost or repeated.
+    pub fn attach(&self, viewer: ViewerId, sender: SyncSender<Frame>) {
+        let mut output = self.output.lock().unwrap();
+        output.viewers.retain(|(id, _)| *id != viewer);
+        let history = output.history.iter().copied().collect();
+        if sender.try_send(Frame::Replay(self.info.session.clone(), history)).is_ok() {
+            output.viewers.push((viewer, sender));
+        }
+    }
+
+    pub fn detach(&self, viewer: ViewerId) {
+        self.output.lock().unwrap().viewers.retain(|(id, _)| *id != viewer);
+    }
+
+    pub fn input(&self, data: &[u8]) -> Result<()> {
+        let mut writer = self.writer.lock().unwrap();
+        writer.write_all(data)?;
+        Ok(writer.flush()?)
+    }
+
+    pub fn resize(&self, cols: u16, rows: u16) -> Result<()> {
+        self.master.lock().unwrap().resize(size(cols, rows))
+    }
+
+    /// Asks the program to end, then forces it if it has not ended in time.
+    pub fn stop(&self) {
+        let Some(pid) = self.info.pid.and_then(|pid| i32::try_from(pid).ok()) else { return };
+        signal_group(pid, libc::SIGTERM);
+        let output = self.output.clone();
+        thread::spawn(move || {
+            thread::sleep(STOP_GRACE);
+            // The lock keeps `ended` true to what we act on: a finished program's pid may be reused.
+            let output = output.lock().unwrap();
+            if !output.ended {
+                signal_group(pid, libc::SIGKILL);
+            }
+        });
+    }
+}
+
+impl Output {
+    fn push(&mut self, session: &str, data: &[u8]) {
+        self.history.extend(data);
+        if self.history.len() > HISTORY {
+            // Cut at the start of a line, so a replay never begins inside an escape sequence.
+            let extra = self.history.len() - HISTORY;
+            let line = self.history.iter().skip(extra).position(|byte| *byte == b'\n');
+            self.history.drain(..extra + line.map_or(0, |at| at + 1));
+        }
+        self.viewers.retain(|(_, sender)| match sender.try_send(Frame::Output(session.to_owned(), data.to_vec())) {
+            Ok(()) => true,
+            Err(TrySendError::Disconnected(_)) => false,
+            Err(TrySendError::Full(_)) => {
+                // A slow window must not slow the agent. Tell it once there is room again.
+                let (sender, session) = (sender.clone(), session.to_owned());
+                thread::spawn(move || sender.send(Frame::json(&Message::Lagged { session })));
+                false
+            }
+        });
+    }
+}
+
+/// Runs through the user's login shell, because apps opened from Finder don't get their PATH.
+fn command(options: &StartOptions) -> CommandBuilder {
+    let shell = std::env::var("SHELL").unwrap_or_else(|_| "/bin/zsh".into());
+    let mut command = CommandBuilder::new(shell);
+    command.args(["-l", "-i", "-c", r#"exec "$@""#, "agent-space"]);
+    command.args(&options.argv);
+    command.cwd(&options.cwd);
+    // An agent must not believe it runs inside the agent or terminal that started the engine.
+    for (key, _) in std::env::vars() {
+        if ["CLAUDE", "CODEX", "TERM_PROGRAM", "TERM_SESSION"].iter().any(|prefix| key.starts_with(prefix)) {
+            command.env_remove(key);
+        }
+    }
+    command.env("TERM", "xterm-256color");
+    command.env("COLORTERM", "truecolor");
+    command
+}
+
+fn signal_group(pid: i32, signal: i32) {
+    // The program leads its own group, because portable-pty starts it in a new session.
+    unsafe { libc::killpg(pid, signal) };
+}
+
+fn size(cols: u16, rows: u16) -> PtySize {
+    PtySize { cols: cols.max(2), rows: rows.max(2), pixel_width: 0, pixel_height: 0 }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn history_is_limited_and_starts_on_a_line() {
+        let mut output = Output::default();
+        for number in 0..200_000 {
+            output.push("s", format!("line {number}\n").as_bytes());
+        }
+        assert!(output.history.len() <= HISTORY);
+        let text: Vec<u8> = output.history.iter().copied().collect();
+        assert!(text.starts_with(b"line "));
+        assert!(text.ends_with(b"line 199999\n"));
+    }
+
+    #[test]
+    fn a_slow_window_is_told_to_attach_again() {
+        let (sender, frames) = std::sync::mpsc::sync_channel(1);
+        let mut output = Output { viewers: vec![(1, sender)], ..Output::default() };
+        output.push("s", b"fits");
+        output.push("s", b"too much");
+        assert!(output.viewers.is_empty());
+        assert_eq!(frames.recv().unwrap(), Frame::Output("s".into(), b"fits".to_vec()));
+        assert_eq!(frames.recv().unwrap(), Frame::json(&Message::Lagged { session: "s".into() }));
+    }
+}

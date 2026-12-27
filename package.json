@@ -1,0 +1,31 @@
+{
+  "name": "agent-space",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "engine": "cargo build -p agent-engine",
+    "dev": "npm run engine && tauri dev",
+    "build": "npm run engine -- --release && tauri build --no-bundle",
+    "ui:dev": "vite",
+    "ui:build": "tsc --noEmit && vite build",
+    "check": "tsc --noEmit && cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test"
+  },
+  "dependencies": {
+    "@tauri-apps/api": "^2.13.0",
+    "@tauri-apps/plugin-dialog": "^2.9.0",
+    "@xterm/addon-fit": "^0.11.0",
+    "@xterm/addon-webgl": "^0.19.0",
+    "@xterm/xterm": "^6.0.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}

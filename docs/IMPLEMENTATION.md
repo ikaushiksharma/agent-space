@@ -39,7 +39,7 @@ A small Rust program that runs separately from the window, so agents keep workin
 **What it does**
 
 1. Starts `claude` or `codex` in a terminal it owns, and handles typing and resizing.
-2. Remembers each terminal's current screen and a limited amount of history, so a reopened window shows the right thing at once.
+2. Remembers the last 1 MB of each terminal's output and replays it, so a reopened window shows the right thing at once.
 3. Sends live output only for the desk that is open, and short text for hover.
 4. Holds a quick reply while you have a half-typed message.
 5. Accepts connections only from your user account, through a private socket file.
@@ -52,7 +52,7 @@ A small Rust program that runs separately from the window, so agents keep workin
 **Design rules for the engine**
 
 - It runs from its own copy outside the app, started by macOS itself. Otherwise an app update can make running agents lose their permission to open protected folders.
-- It never removes a connection file unless it has proved that nothing is using it. Getting this wrong leaves terminals that accept typing but do nothing.
+- It holds a lock for as long as it runs, and only the lock's holder may replace the connection file. Getting this wrong leaves terminals that accept typing but do nothing.
 - "Can't tell" is never treated as "stopped". The app waits and checks again.
 - One place handles reconnecting, so the window never opens competing connections.
 
@@ -162,7 +162,7 @@ agent-space/
   probes/        checks against real Claude Code and Codex
 ```
 
-Main libraries: Tauri 2 (version 3 is still an early test release), `portable-pty` for running terminals, `alacritty_terminal` for remembering their screens, xterm.js for display, React with TypeScript and Vite. Each project gets an `npm run check` that covers TypeScript and Rust.
+Main libraries: Tauri 2 (version 3 is still an early test release), `portable-pty` for running terminals, xterm.js for display, React with TypeScript and Vite. Each project gets an `npm run check` that covers TypeScript and Rust.
 
 ## Build steps
 

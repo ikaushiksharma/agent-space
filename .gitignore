@@ -4,3 +4,4 @@ build/
 target/
 .env*
 .DS_Store
+src-tauri/gen/
