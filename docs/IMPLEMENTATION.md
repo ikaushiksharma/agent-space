@@ -1,0 +1,170 @@
+# Agent Space: implementation plan
+
+27 December 2026. Goes with [PRD.md](PRD.md). Items marked **tested** were run on this Mac with Claude Code 2.1.358 and Codex 0.177.4. The scripts are in `probes/`. the existing app was reviewed by reading its source, not by running it.
+
+## Short answers
+
+| Question | Answer |
+|---|---|
+| Is it really Claude Code and Codex? | Yes. The app starts the `claude` and `codex` programs already installed, with your own sign-in, settings, skills and project instructions. It doesn't imitate them or handle your passwords |
+| Can both run at once? | Yes. Each cubicle runs one or the other, side by side |
+| How do I send a message? | Type in the real terminal, or use the quick reply box |
+| Can I bring in an existing chat? | Yes, with the same agent. Its history comes along |
+| Can a Claude chat continue in Codex? | Not directly, because they store chats differently. A written handover works and is planned for later |
+| Can it control the Claude or Codex desktop apps? | No. It can continue some of those chats in a cubicle, but not drive those apps |
+
+## How the parts fit
+
+```
+ Office window (TypeScript)
+   scene · terminal · quick reply · session bar
+        │  commands and events
+ Core (Rust)
+   session list · states · alerts · saved layout
+        │  one shared set of events
+   ┌────┴──────────────┐
+ Claude adapter      Codex adapter
+   local event calls   control connection to one Codex server
+   └────┬──────────────┘
+ Terminal engine (the existing engine, runs in the background)
+   keeps claude and codex running when the window closes
+```
+
+The scene never knows which agent it is showing. Each adapter turns its agent's signals into the same few events: started, working on, needs permission, asked a question, finished, failed, helper started, helper ended, closed. Supporting another agent later means writing one more adapter.
+
+## What we take from the existing app
+
+The existing app is an open-source Rust project for running many coding agents. It has a terminal app, a desktop app and the existing engine, a background engine made for other apps to use. All three use the Apache 2.0 licence, which allows reuse if we keep the licence and notices.
+
+**Recommendation: use the existing engine as our terminal engine** and build the office and agent control ourselves.
+
+| | Our own engine | the existing engine |
+|---|---|---|
+| Agents survive closing the window | We'd have to build it | Yes |
+| Agents survive an app update | We'd have to build it | Yes |
+| Waits while you have a half-typed message | We'd have to build it | Yes, up to 60 seconds by default |
+| Live screen for our terminal view | We'd have to build it | Yes, as raw terminal output |
+| Knows about permissions and questions | Our adapters | Our adapters. The engine only knows what a program reports |
+| Risk | More code to write and maintain | Preview version 0.1. It also includes networking between machines, which we don't need |
+
+The app would ship a fixed version and run it in its own separate session, so it never mixes with a copy you install yourself. We keep it behind one small interface. If step 1 shows a problem, we switch to our own engine without touching the rest.
+
+**Other ideas worth following**
+
+- *Desktop app:* clickable Mac notifications, done in a small native part. This shows our notification risk is solvable.
+- *Terminal app:* the exact commands for resuming many agents, useful when adding a third one.
+- *Terminal app:* reading the screen to guess an agent's state. We use this only as a fallback, because events are more reliable.
+
+**Why not build the office as a copy add-on?** Its add-ons draw panels inside the existing app's window. That would be quicker to try, but you'd depend on their app, layout and release schedule. We'd also have to check whether an animated scene is even possible there.
+
+**What stays different:** the existing app shows lists and panes. Agent Space shows an office you can read at a glance, and its OK button answers one exact request.
+
+## How each job works
+
+| Job | Claude Code | Codex |
+|---|---|---|
+| Start | Run `claude` in a hosted terminal, with an ID the app chooses. **Tested** | Run `codex` in a hosted terminal, connected to one Codex server the app starts. **Tested** |
+| Know its state | Claude Code calls a private local address on each event. **Tested** | The Codex server sends live events, including "waiting on approval". **Tested** |
+| Send a message | Typed into its terminal, then Enter. **Tested** | Typed into its terminal **(tested)**, or sent as a message to the server **(tested)** |
+| OK button | The app replies to that exact request. **Tested** | The app replies to that exact request. **Tested** |
+| Answer in the terminal instead | Works even while the app is waiting. **Tested** | Works, and the app is told it was answered. **Tested** |
+| Question with choices | Detected with its text and choices. **Tested**. Answered in the terminal at first | Has its own request type. Untested |
+| Continue an old chat | `claude --resume` with its ID. **Tested** | Resume by its ID. **Tested** |
+| Helpers | Start and stop events. Documented | Each helper is its own thread. Untested |
+
+**Nothing changes in your settings for office sessions.** Claude Code accepts the event settings when it starts, for that session only. Codex needs none.
+
+### Bringing a chat in
+
+1. The app lists recent Claude Code and Codex chats by project.
+2. If the chat is closed, it resumes in a cubicle.
+3. If it's still open in Terminal and idle, the app asks first, closes it there, then resumes it. If it's busy, you wait until it finishes.
+
+A chat must never be open in two places, because both would write to the same history.
+
+You get the conversation back, but not commands that were still running, or one-time permissions you had given.
+
+### Claude Code and Codex together
+
+- Every cubicle has a small badge showing which agent it is.
+- Two cubicles can be opened side by side.
+- If two agents work in the same folder, the app warns you, because they can overwrite each other's changes. Later it can offer a separate Git worktree for each.
+- **Handover, later:** one agent writes a short note on the goal, what's done and what's left. The other starts with that note in the same folder.
+
+## What will be difficult
+
+| Problem | Why | What we do |
+|---|---|---|
+| Quitting or restarting | Agents must not die with the window | the existing engine keeps them running. After a Mac restart, chats are resumed, but work in progress is lost |
+| Depending on the existing engine | It's an early version run by another team | Ship a fixed version, keep it behind one interface, and have our own engine as the backup plan |
+| Codex's server | If it stops, every Codex cubicle loses its connection | Restart it and rejoin the chats, which are saved on disk |
+| Updates can break things | Codex labels its server command experimental, and some Claude files are undocumented | Keep each agent's code in its adapter, run `probes/` against new versions, and fall back to a plain terminal if a check fails |
+| Memory | Claude Code sessions measured 259 and 333 MB. Codex measured 85 to 135 MB per terminal, plus about 230 MB once for its server | Start Codex only when needed. Offer to close cubicles that have been idle for long, since they can be resumed |
+| Sessions outside the office | Another app's terminal can't be shown or typed into reliably | Claude sessions show state only, after you allow one settings change. Codex chats appear in the list to bring in, without live state |
+| OK button safety | A newer request could replace the one on screen | Each OK carries the request's own ID, and expired ones are refused |
+| Quick reply mixing with a half-typed message | Both use the same input line | the existing engine waits until the draft is sent or cleared |
+| Plain-text questions | Both agents report them as finished | Show "Ready to review" with the last line, no alert |
+| Clickable notifications | Tauri's standard support may not report clicks on a Mac | Write a small native part, as the existing app does |
+| Selling it later | Each company has rules on using its sign-in inside other products | Fine to plan for personal use. Check both sets of terms before any paid version |
+
+## Security
+
+- The app never reads `~/.codex/auth.json`, Claude credentials or `.key` files.
+- Claude events go to an address only this Mac can reach, with a new secret on every start.
+- The Codex connection uses a private socket file only your user account can open, not a network port.
+- The window can only call a short list of Rust commands. It can't run arbitrary programs.
+- Terminal text is treated as untrusted. Links open only when you click them.
+
+## Code layout
+
+```
+agent-space/
+  src-tauri/src/
+    core/        session list, states, saved layout
+    adapters/    claude.rs, codex.rs, one shared interface
+    engine.rs    the one interface to the existing engine
+    notify.rs    alerts and clicks
+  src/
+    scene/       canvas, movement, theme loader
+    terminal/    xterm.js view
+    panels/      session bar, quick reply, new session
+  themes/matte/  images and theme.json
+  theme-studio/  3D models that produce the theme images
+  probes/        checks against real Claude Code and Codex
+```
+
+Main libraries: Tauri 2 (version 3 is still an early test release), the existing engine for terminals, xterm.js for display, React with TypeScript and Vite. Each project gets an `npm run check` that covers TypeScript and Rust.
+
+## Build steps
+
+Each step ends with something you can use, and with a check that must pass.
+
+### Step 1: one real Claude session
+- Tauri window, one Claude session hosted by the existing engine, typing, resizing, copy and paste.
+- Close and reopen the window while the agent is working.
+- **Passes when** a normal task feels the same as in Terminal, the agent survives closing the window, and memory and CPU are measured. If the existing engine fails here, we use our own engine.
+
+### Step 2: raised hands
+- Claude events, states, OK button, notification that opens the right session.
+- **Passes when** permission, question, answer in terminal, deny and interrupt all raise and lower the hand correctly, and OK can't approve a different request.
+
+### Step 3: Codex and many sessions
+- The shared adapter interface, the Codex adapter, session bar, folder warning.
+- **Passes when** two Claude and two Codex sessions run together and behave the same in the app.
+
+### Step 4: the matte office
+- Theme images made from the sketch, scene, cubicles, movement, peek, session details, robots.
+- **Passes when** every state is visible, and the memory and CPU targets in the PRD are met with six cubicles.
+
+### Step 5: moving in
+- Bring in old chats, restore after quitting, show outside Claude sessions, side-by-side view.
+- **Passes when** a chat moves from Terminal to the office with its history, and nothing is lost after a restart.
+
+### Step 6: all-day use
+- Small window, keep on top, hide text, clean removal. Then two weeks of real use.
+- **Passes when** the PRD's "version one is done when" list is true.
+
+### After version one
+Second theme, handover between agents, separate worktrees, a third agent, voice, open-source release.
+
+**Why Claude comes before Codex, and the office comes fourth:** the sessions are the risky part. If they don't feel as good as Terminal, no scene will save the app.

@@ -1,12 +1,12 @@
 # Agent Space: product requirements
 
-Working title. Draft 3, 27 December 2026. Based on an interview with Kaushik and feedback on earlier drafts.
+Working title. Draft 4, 27 December 2026. Based on an interview with Kaushik and feedback on earlier drafts.
 
-**Changed in draft 3:** the app supports themes, version one ships with the matte model office, and the scene uses pre-drawn images to keep memory and CPU low.
+**Changed in draft 4:** Codex is supported alongside Claude Code from version one, and agents keep running when the window closes. The build is described in [IMPLEMENTATION.md](IMPLEMENTATION.md).
 
 ## In one paragraph
 
-Agent Space is a Mac app that turns your Claude Code sessions into a small animated office. Each cubicle is one session, with its agent at the desk and any helpers around it. You can see who is working, hover to peek at a terminal, and click to use it. When an agent needs permission or an answer, it stands up and raises its hand, your Mac notifies you, and you reply right there.
+Agent Space is a Mac app that turns your Claude Code and Codex sessions into a small animated office. Each cubicle is one session, with its agent at the desk and any helpers around it. You can see who is working, hover to peek at a terminal, and click to use it. When an agent needs permission or an answer, it stands up and raises its hand, your Mac notifies you, and you reply right there.
 
 ## The problem
 
@@ -16,7 +16,7 @@ With several sessions open:
 2. You forget which session is doing what.
 3. You keep switching between terminals to find out and reply.
 
-**Who it's for:** you first. Later, other developers who run several Claude Code sessions on a Mac.
+**Who it's for:** you first. Later, other developers who run several coding agents on a Mac.
 
 **Success means**
 
@@ -41,6 +41,7 @@ With several sessions open:
 | Closed session | The agent leaves and the cubicle becomes free |
 | Usage | Visible all day, smooth and light on memory |
 | Form | A Mac app, not a website |
+| Agents | Claude Code and Codex side by side, with room for more |
 | Audience | You first, then open source |
 
 ## How it behaves
@@ -51,12 +52,12 @@ This is the most important design choice.
 
 | | Started in the office | Started in Terminal |
 |---|---|---|
-| Appears in a cubicle | Yes | Yes |
-| Shows state and raises a hand | Yes | Yes |
+| Appears in a cubicle | Yes | Claude Code: yes. Codex: only after you bring it in |
+| Shows state and raises a hand | Yes | Claude Code only |
 | Full live terminal in the app | Yes | No, only its latest activity |
 | Type and approve in the app | Yes | No, one click opens its Terminal tab |
 
-When the app starts a session, it owns that terminal and can show and control everything. A session started in Terminal belongs to Terminal. To bring one in, you close it there and the app resumes the same conversation in a cubicle.
+When the app starts a session, it owns that terminal and can show and control everything. A session started in Terminal belongs to Terminal. To bring one in, it is closed there, with your permission, and the same conversation resumes in a cubicle.
 
 ### Agent states
 
@@ -71,8 +72,8 @@ When the app starts a session, it owns that terminal and can show and control ev
 
 ### Requirements for version one
 
-1. **Start a session** by clicking an empty cubicle, choosing a project folder and typing the task.
-2. **Find other sessions** already running in Terminal and give them cubicles automatically.
+1. **Start a session** by clicking an empty cubicle, choosing Claude Code or Codex, a project folder and the task.
+2. **Bring chats in.** Recent Claude Code and Codex chats can be continued in a cubicle. Claude sessions still running in Terminal also appear automatically.
 3. **Peek on hover.** The last few terminal lines appear beside the pointer.
 4. **Use the terminal on click.** The view moves to that cubicle and opens the real terminal beside it. Anything that works in Terminal works here.
 5. **Answer quickly.** A waiting agent shows what it needs, with an OK button and a text box.
@@ -80,7 +81,7 @@ When the app starts a session, it owns that terminal and can show and control ev
 7. **Notify once per request.** Clicking the notification opens that cubicle.
 8. **Show the essentials:** session name, project, your latest request, current step and time in that state.
 9. **Session bar.** Every session has a numbered slot, so a number key takes you to it.
-10. **Close safely.** Quitting the app warns you when agents are still working.
+10. **Close safely.** Agents keep working when the window closes. Stopping them is a separate, clear action.
 11. **All-day window.** Resizable, with "keep on top" and a switch that hides text while screen sharing.
 12. **Clean install and removal.** The app shows any change to your Claude Code settings first, and can undo it.
 
@@ -92,7 +93,9 @@ In version one, all of it carries information: agents walk in and out, sit, type
 
 - Voice. Typing comes first, and speech can feed the same text box later
 - Typing into sessions that belong to Terminal
-- Other AI tools, cloud sessions, other computers, Windows and Linux
+- Agents other than Claude Code and Codex, cloud sessions, other computers, Windows and Linux
+- Moving one chat between Claude Code and Codex
+- Live state for Codex sessions running outside the office
 - Agents talking to each other
 
 ## The look
@@ -119,7 +122,8 @@ Possible later themes: blocky office, pixel-art office, space station.
 
 | Part | Built with |
 |---|---|
-| Running terminals, tracking sessions, notifications, files | Rust |
+| Keeping terminals running in the background | the existing engine, an open-source Rust engine |
+| Tracking sessions, approvals, notifications, files | Rust |
 | Office scene | TypeScript on a 2D canvas, using pre-drawn theme images |
 | Making theme images | Three.js, used only while building |
 | Terminal display | xterm.js, the terminal used by VS Code |
@@ -129,26 +133,13 @@ Possible later themes: blocky office, pixel-art office, space station.
 
 **Why not Go?** Wails is the Go equivalent and would work. It draws the interface the same way, so the UI would not be faster. Rust has no garbage collector and Tauri has the stronger desktop features.
 
-### How it knows what's happening
-
-| Need | Source | Confidence |
-|---|---|---|
-| Show and type into a session | Rust starts `claude` in a terminal it owns | Tested with a small script: the screen can be read and it responds to keys |
-| Needs permission | `PermissionRequest` hook | Documented, fires immediately |
-| Asked a question | `PreToolUse` hook for `AskUserQuestion` | Documented |
-| Latest request, current step | `UserPromptSubmit` and `PreToolUse` hooks | Documented |
-| Helpers | `SubagentStart` and `SubagentStop` hooks | Documented |
-| Finished, failed, closed | `Stop`, `StopFailure` and `SessionEnd` hooks | Documented |
-| Sessions in Terminal | `~/.claude/sessions/*.json` | Seen on this Mac. Undocumented, so it may change |
-| Open a Terminal tab | AppleScript, matched by terminal ID | Terminal lists the needed controls. Untested |
-
-Hooks are small calls Claude Code can make to a local address when something happens.
+How each agent is started, watched, answered and resumed is in [IMPLEMENTATION.md](IMPLEMENTATION.md), with what has been tested.
 
 ### Safety and privacy
 
 - The app sends an approval only when you press OK or type it. Nothing is approved automatically.
 - OK always shows the exact command or file it applies to.
-- The app itself sends nothing over the internet. Claude Code connects as it normally does.
+- The app itself sends nothing over the internet. Claude Code and Codex connect as they normally do.
 - The local address accepts only this Mac and requires a secret token, because the app can now control agents.
 - Terminal text stays in memory and isn't written to logs.
 - If the app isn't running, sessions in Terminal carry on as normal.
@@ -164,30 +155,32 @@ Proposed limits to test against, not measurements.
 | CPU when hidden or covered | Close to 0%, scene paused |
 | Key press to letter on screen | Feels the same as Terminal |
 
-The agents are the larger cost. The two Claude Code sessions measured on this Mac used 259 MB and 333 MB each. That is the same wherever they run, and no choice of language for this app changes it.
+The agents are the larger cost. The two Claude Code sessions measured on this Mac used 259 MB and 333 MB each. That is the same wherever they run, and no choice of language for this app changes it. In short tests, Codex used 85 to 135 MB per terminal plus about 230 MB once for its shared server.
 
 ## Risks to settle first
 
-1. **Quitting or crashing the app stops the sessions it owns.** The conversation is saved and can be resumed, but work in progress stops. A background helper could keep them alive later.
+1. **The background engine is new to us.** the existing engine is an early version, so step 1 must prove it before anything is built on top.
 2. **The OK button.** It must answer the exact request on screen, never a newer one.
 3. **Questions written as plain text** at the end of a turn are reported as finished, not as a question. They show as "Ready to review" with no alert.
 4. **Scene left open all day.** Redraw only what moves, at about 12 frames a second for typing, and stop when hidden. Only the open cubicle keeps a fully rendered terminal.
 5. **Clicking a notification** may need a small native macOS piece.
-6. **Claude Code updates** can change undocumented files, so reading them lives in one tested module.
+6. **Claude Code and Codex updates** can change how we connect, so each has its own module and repeatable checks.
 
 ## Build order
 
-1. **Prove it.** A plain Tauri window that starts two real sessions, shows their terminals, accepts typing, detects a raised hand, answers with OK and sends a clickable notification. Measure memory and CPU.
-2. **The office.** The matte scene connected to those real sessions, with peek, click, states and helpers.
-3. **Everyday use.** Sessions from Terminal, resuming, all-day window options, settings install and removal. Use it for two weeks.
-4. **Open source.** README, demo mode, signed download, a second theme, decoration and voice.
+1. One real Claude session in the app
+2. Raised hands, OK and notifications
+3. Codex and many sessions together
+4. The matte office
+5. Bringing chats in and restoring them
+6. All-day use, then two weeks of real work
 
-Rust isn't installed on this Mac yet, so step 1 starts there.
+Each step and its pass condition is in [IMPLEMENTATION.md](IMPLEMENTATION.md).
 
 ### Version one is done when
 
 - A full working day can be done from the office without opening Terminal.
-- Every permission request and `AskUserQuestion` prompt raises a hand, and every hand comes down after an answer.
+- Every permission request and `AskUserQuestion` prompt or Codex equivalent raises a hand, and every hand comes down after an answer.
 - OK never approves anything other than the request shown.
 - Sessions started in Terminal appear and are never slowed or changed.
 - All performance targets are met.
