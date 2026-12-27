@@ -1,12 +1,12 @@
 # Agent Space: product requirements
 
-Working title. Draft 2, 27 December 2026. Based on an interview with Kaushik and his feedback on draft 1.
+Working title. Draft 3, 27 December 2026. Based on an interview with Kaushik and feedback on earlier drafts.
 
-**Changed in draft 2:** the look is now a blocky office, you can talk to agents inside the app, and it is a Mac app from the start.
+**Changed in draft 3:** the app supports themes, version one ships with the matte model office, and the scene uses pre-drawn images to keep memory and CPU low.
 
 ## In one paragraph
 
-Agent Space is a Mac app that turns your Claude Code sessions into a small blocky office. Each cubicle is one session, with its agent at the desk and any helpers around it. You can see who is working, hover to peek at a terminal, and click to use it. When an agent needs permission or an answer, it stands up and raises its hand, your Mac notifies you, and you reply right there.
+Agent Space is a Mac app that turns your Claude Code sessions into a small animated office. Each cubicle is one session, with its agent at the desk and any helpers around it. You can see who is working, hover to peek at a terminal, and click to use it. When an agent needs permission or an answer, it stands up and raises its hand, your Mac notifies you, and you reply right there.
 
 ## The problem
 
@@ -28,7 +28,9 @@ With several sessions open:
 
 | Topic | Decision |
 |---|---|
-| Look | A Minecraft-like blocky office, a bit gamified |
+| Look | An office with cubicles, a bit gamified. Matte model theme first |
+| Themes | Supported from the start, one shipped in version one |
+| Sessions | Start them in the office for full control |
 | Cubicle | One cubicle is one session, with one or more agents in it |
 | Raises a hand | Needs permission, or asked a question |
 | Alert | A Mac notification, no sound |
@@ -95,13 +97,21 @@ In version one, all of it carries information: agents walk in and out, sit, type
 
 ## The look
 
-The sketch is `sketches/office.html`. The first three ideas are in `sketches/index.html`.
+The sketch is `sketches/office.html`, with a switch between the matte and blocky themes. The first three ideas are in `sketches/index.html`.
 
-- Blocky 3D shapes and pixel textures seen from a fixed angle, so it reads like a 2D map.
+- **Matte model office:** soft shapes, pale materials and calm colours, like an architect's model.
 - Red is used only for "needs you".
-- Pixel lettering for titles and buttons only. Names and terminal text use normal fonts.
-- All art is original. No Minecraft textures, characters, fonts or name, which matters once this is public.
+- The camera angle is fixed. You can zoom and move around, but not rotate.
+- All art is original. A blocky theme must not use Minecraft textures, characters, fonts or name.
 - Movement respects the Mac's Reduce Motion setting.
+
+### How themes work
+
+A theme is a pack of images plus a small settings file with colours, fonts and positions. It covers the room, a cubicle, the agent in every state, the helper robot and the interface colours. Layout, terminals, replies and alerts are the same in every theme.
+
+Themes are modelled in 3D, then saved as images while building the app. The app only shows images, so no 3D engine runs all day. Only the active theme is loaded.
+
+Possible later themes: blocky office, pixel-art office, space station.
 
 ## Technology
 
@@ -110,7 +120,8 @@ The sketch is `sketches/office.html`. The first three ideas are in `sketches/ind
 | Part | Built with |
 |---|---|
 | Running terminals, tracking sessions, notifications, files | Rust |
-| Office scene | TypeScript and Three.js, drawn by the graphics chip |
+| Office scene | TypeScript on a 2D canvas, using pre-drawn theme images |
+| Making theme images | Three.js, used only while building |
 | Terminal display | xterm.js, the terminal used by VS Code |
 | Panels and text boxes | React and TypeScript |
 
@@ -160,16 +171,16 @@ The agents are the larger cost. The two Claude Code sessions measured on this Ma
 1. **Quitting or crashing the app stops the sessions it owns.** The conversation is saved and can be resumed, but work in progress stops. A background helper could keep them alive later.
 2. **The OK button.** It must answer the exact request on screen, never a newer one.
 3. **Questions written as plain text** at the end of a turn are reported as finished, not as a question. They show as "Ready to review" with no alert.
-4. **3D scene left open all day.** It must draw less when calm and stop when hidden.
+4. **Scene left open all day.** Redraw only what moves, at about 12 frames a second for typing, and stop when hidden. Only the open cubicle keeps a fully rendered terminal.
 5. **Clicking a notification** may need a small native macOS piece.
 6. **Claude Code updates** can change undocumented files, so reading them lives in one tested module.
 
 ## Build order
 
 1. **Prove it.** A plain Tauri window that starts two real sessions, shows their terminals, accepts typing, detects a raised hand, answers with OK and sends a clickable notification. Measure memory and CPU.
-2. **The office.** The blocky scene connected to those real sessions, with peek, click, states and helpers.
+2. **The office.** The matte scene connected to those real sessions, with peek, click, states and helpers.
 3. **Everyday use.** Sessions from Terminal, resuming, all-day window options, settings install and removal. Use it for two weeks.
-4. **Open source.** README, demo mode, signed download, decoration and voice.
+4. **Open source.** README, demo mode, signed download, a second theme, decoration and voice.
 
 Rust isn't installed on this Mac yet, so step 1 starts there.
 
@@ -183,6 +194,5 @@ Rust isn't installed on this Mac yet, so step 1 starts there.
 
 ## Open decisions
 
-1. Is the split between office sessions and Terminal sessions acceptable?
-2. Should a plain-text question at the end of a turn also raise a hand, accepting some false alarms?
-3. The name.
+1. Should a plain-text question at the end of a turn also raise a hand, accepting some false alarms?
+2. The name.
