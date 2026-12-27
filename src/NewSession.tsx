@@ -6,18 +6,21 @@ import { agentNames, overlaps, sessionName } from "./status";
 
 interface Props {
   sessions: Session[];
+  /** The studio's folder, when one of its desks was clicked. */
+  startIn: string | null;
   onStart: (agent: Agent, cwd: string, task: string) => Promise<void>;
+  onClose: () => void;
 }
 
 const LAST_FOLDER = "last-folder";
 const LAST_AGENT = "last-agent";
 const agents = Object.keys(agentNames) as Agent[];
 
-export function NewSession({ sessions, onStart }: Props) {
+export function NewSession({ sessions, startIn, onStart, onClose }: Props) {
   const [agent, setAgent] = useState<Agent>(
     () => agents.find((name) => name === localStorage.getItem(LAST_AGENT)) ?? "claude",
   );
-  const [folder, setFolder] = useState(() => localStorage.getItem(LAST_FOLDER) ?? "");
+  const [folder, setFolder] = useState(() => startIn ?? localStorage.getItem(LAST_FOLDER) ?? "");
   const [task, setTask] = useState("");
   const [starting, setStarting] = useState(false);
   const neighbours = folder ? sessions.filter((session) => overlaps(session.cwd, folder)) : [];
@@ -37,8 +40,13 @@ export function NewSession({ sessions, onStart }: Props) {
   }
 
   return (
-    <form className="new-session" onSubmit={submit}>
-      <h1>Start a session</h1>
+    <form className="form" onSubmit={submit}>
+      <div className="title">
+        <h1>Start a session</h1>
+        <button type="button" onClick={onClose}>
+          Close
+        </button>
+      </div>
       <fieldset className="row">
         <legend>Agent</legend>
         {agents.map((name) => (

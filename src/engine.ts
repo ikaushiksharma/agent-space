@@ -9,6 +9,9 @@ export interface Session {
   cwd: string;
   agent: Agent | null;
   pid: number | null;
+  /** The terminal's size. Zero if it is not known. */
+  cols: number;
+  rows: number;
   status: Status;
 }
 
@@ -66,14 +69,22 @@ export const sendInput = (session: string, data: string) => invoke<void>("send_i
 export const resizeSession = (session: string, cols: number, rows: number) =>
   invoke<void>("resize_session", { session, cols, rows });
 
-export const detachSession = (session: string) => invoke<void>("detach_session", { session });
+// One after the other. Otherwise closing a peek could cut off the terminal that opens right after it.
+let turn: Promise<unknown> = Promise.resolve();
+function inTurn<T>(job: () => Promise<T>) {
+  const result = turn.then(job);
+  turn = result.catch(() => {});
+  return result;
+}
+
+export const detachSession = (session: string) => inTurn(() => invoke<void>("detach_session", { session }));
 
 export function attachSession(session: string, onOutput: (output: TerminalOutput) => void) {
   const output = new Channel<ArrayBuffer>((message) => {
     const bytes = new Uint8Array(message);
     onOutput({ replay: bytes[0] === 1, data: bytes.subarray(1) });
   });
-  return invoke<void>("attach_session", { session, output });
+  return inTurn(() => invoke<void>("attach_session", { session, output }));
 }
 
 export const onSessionExited = (handler: (session: string, code: number) => void) =>

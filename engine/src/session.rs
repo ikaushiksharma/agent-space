@@ -109,6 +109,12 @@ impl Session {
         self.master.lock().unwrap().resize(size(cols, rows))
     }
 
+    /// Columns and rows.
+    pub fn size(&self) -> (u16, u16) {
+        let size = self.master.lock().unwrap().get_size().unwrap_or_default();
+        (size.cols, size.rows)
+    }
+
     /// Asks the program to end, then forces it if it has not ended in time.
     pub fn stop(&self) {
         let Some(pid) = self.pid.and_then(|pid| i32::try_from(pid).ok()) else { return };

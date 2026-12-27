@@ -15,7 +15,7 @@ export function OldSessions({ onContinue }: Props) {
   }
 
   return (
-    <section className="new-session">
+    <section className="form">
       <h1>Agents are still running from the earlier version</h1>
       <p>
         Restart them here to go on with the same chats. Anything an agent is doing right now will be interrupted, and

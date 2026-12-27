@@ -137,6 +137,17 @@ The relay passes everything on unchanged and reads along. Allow and Deny are sen
 - Tests use a stand-in for the model (`probes/fake_model.py`), so they run the real Codex program without using a plan.
 - Not tested with the real program yet: helpers, questions, file edits and network access. Their rules are covered by unit tests.
 
+### How the office is drawn
+
+- `npm run theme` models the rooms and people in 3D, once, and saves them as small images. The app only shows those images.
+- The office is drawn at its own small size and enlarged in whole steps, so pixels stay sharp and drawing stays cheap.
+- It is drawn from far to near, room by room, so walls and tables hide people correctly.
+- One studio is exactly 112 pixels right and 38 down from the next. That is why any number of studios fits together without a seam.
+- Showing a new picture costs the Mac about the same however little changed. So agents type in short bursts and then rest, and rest longer while a terminal is open. Nothing is drawn while everyone rests or the window is hidden.
+- People walk at 30 pictures a second. A change of state is drawn at once.
+- With Reduce Motion, nobody walks. They are simply where they belong.
+- Hovering reads the terminal in the background at its real size and shows its last lines.
+
 ### Bringing a chat in
 
 1. The app lists recent Claude Code and Codex chats by project.
@@ -196,10 +207,14 @@ agent-space/
     engine.rs    connection to the engine
     notify.rs    alerts and clicks
   src/
-    scene/       canvas, movement, theme loader
-    terminal/    xterm.js view
-    panels/      session bar, quick reply, new session
-  themes/pixel/  images and theme.json
+    App.tsx      sessions, and what is open
+    OfficeView, Peek, SessionBar, TerminalView, RequestCard, NewSession
+    scene/
+      office.ts    who sits where, and how they walk there
+      painter.ts   draws the rooms and people
+      scene.ts     camera, names, pointer, and when to draw
+      theme.ts     loads the theme
+  themes/pixel/  images, theme.json and theme.css
   theme-studio/  3D models that produce the theme images
   probes/        checks against real Claude Code and Codex
 ```
@@ -228,6 +243,7 @@ Each step ends with something you can use, and with a check that must pass.
 ### Step 4: the pixel office
 - Theme images made from the sketch, rooms, desks, walking, peek, session details, robots.
 - **Passes when** every state is visible, and the memory and CPU targets in the PRD are met with six desks.
+- **Result, 28 December 2026:** every state is visible, tested with sample sessions and with real Codex output in the hover view. With six agents, the page and its web engine use about 160 MB, or about 200 MB with a terminal open. CPU is 2 to 4.5% of one core while calm and under 0.5% when hidden. Walking costs more for a few seconds. The app's own Rust part adds about 15 MB. These were measured in a test window with the Mac's web engine, so a day of real use still has to confirm them.
 
 ### Step 5: moving in
 - Bring in old chats, restore after quitting, show outside Claude sessions, side-by-side view.

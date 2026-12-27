@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import {
   type Agent,
@@ -17,19 +17,30 @@ import {
   stopSession,
 } from "./engine";
 import { NewSession } from "./NewSession";
+import { OfficeView } from "./OfficeView";
 import { OldSessions } from "./OldSessions";
 import { RequestCard } from "./RequestCard";
-import { agentNames, duration, folderName, needsYou, sessionName, stateLabel } from "./status";
+import { assignColors } from "./scene/office";
+import { theme } from "./scene/theme";
+import { SessionBar } from "./SessionBar";
+import { agentNames, duration, folderName, sessionName, stateLabel } from "./status";
 import { TerminalView } from "./TerminalView";
 
 const LAST_SESSION = "last-session";
+const WIDE = "wide";
+const NONE: Session[] = [];
 
 export function App() {
-  const [sessions, setSessions] = useState<Session[]>([]);
+  const [listed, setSessions] = useState<Session[] | null>(null);
+  const sessions = listed ?? NONE;
   const [selected, setSelected] = useState<string | null>(null);
+  /** The form for a new session, and the folder it starts with. */
+  const [form, setForm] = useState<{ folder: string | null } | null>(null);
+  const [isWide, setIsWide] = useState(() => localStorage.getItem(WIDE) === "yes");
   const [notice, setNotice] = useState<string | null>(null);
   const [outdated, setOutdated] = useState(false);
   const now = useNow(30_000);
+  const colors = useProjectColors(sessions);
 
   const refresh = useCallback(
     () =>
@@ -41,6 +52,7 @@ export function App() {
 
   const select = useCallback((session: string | null) => {
     setSelected(session);
+    setForm(null);
     if (session) localStorage.setItem(LAST_SESSION, session);
     else localStorage.removeItem(LAST_SESSION);
   }, []);
@@ -48,10 +60,10 @@ export function App() {
   useEffect(() => {
     const listeners = [
       onSessionStatus((session, status) =>
-        setSessions((current) => current.map((item) => (item.session === session ? { ...item, status } : item))),
+        setSessions((current) => current?.map((item) => (item.session === session ? { ...item, status } : item)) ?? null),
       ),
       onSessionExited((session, code) => {
-        setSessions((current) => current.filter((item) => item.session !== session));
+        setSessions((current) => current?.filter((item) => item.session !== session) ?? null);
         setSelected((current) => (current === session ? null : current));
         setNotice(code === 0 ? "The session ended." : `The session ended with code ${code}.`);
       }),
@@ -72,7 +84,7 @@ export function App() {
     };
   }, [refresh, select]);
 
-  // Cmd+1 to Cmd+9 open the sessions in their order on the left.
+  // Cmd+1 to Cmd+9 open the sessions in the order of the bar.
   useEffect(() => {
     const open = (event: KeyboardEvent) => {
       const session = event.metaKey && /^[1-9]$/.test(event.key) ? sessions[Number(event.key) - 1] : undefined;
@@ -106,75 +118,112 @@ export function App() {
     await refresh();
   }
 
+  function openForm(folder: string | null) {
+    select(null);
+    setForm({ folder });
+  }
+
+  function toggleWide() {
+    localStorage.setItem(WIDE, isWide ? "no" : "yes");
+    setIsWide(!isWide);
+  }
+
   const answer = (session: string, request: number, choice: Answer) =>
     answerRequest(session, request, choice).catch((error) => setNotice(String(error)));
 
   const current = sessions.find((item) => item.session === selected);
   const request = current?.status.requests[0];
 
+  const isOpen = outdated || current || form;
+
   return (
-    <div className="app">
-      <nav aria-label="Sessions">
-        <button className={current ? "" : "selected"} onClick={() => select(null)}>
-          New session
-        </button>
-        {sessions.map((item, index) => (
-          <button
-            key={item.session}
-            className={`${item === current ? "selected" : ""} ${needsYou(item.status) ? "needs-you" : ""}`}
-            onClick={() => select(item.session)}
-            title={item.cwd}
-          >
-            <span className="name">{sessionName(item)}</span>
-            {index < 9 && <kbd>⌘{index + 1}</kbd>}
-            <small>
-              {item.agent && agentNames[item.agent]}
-              {item.status.name && ` in ${folderName(item.cwd)}`}
-            </small>
-            <small>
-              {stateLabel(item.status)}
-              {item.status.since > 0 && `, ${duration(item.status.since, now)}`}
-            </small>
-          </button>
-        ))}
-      </nav>
-      <main>
-        {notice && (
-          <p className="notice" role="status">
-            {notice}
-            <button onClick={() => setNotice(null)}>Dismiss</button>
-          </p>
-        )}
-        {outdated ? (
-          <OldSessions onContinue={moveOldSessions} />
-        ) : current ? (
-          <>
-            <header>
-              <div>
-                <h1>{sessionName(current)}</h1>
-                {current.status.prompt && <p title={current.status.prompt}>You asked: {current.status.prompt}</p>}
-                <p>{[stateLabel(current.status), current.status.detail].filter(Boolean).join(". ")}</p>
-              </div>
-              <button onClick={() => stopSession(current.session).catch((error) => setNotice(String(error)))}>
-                Stop session
-              </button>
-            </header>
-            {request && (
-              <RequestCard
-                key={`${current.session}/${request.id}`}
-                request={request}
-                waiting={current.status.requests.length - 1}
-                onAnswer={(choice) => answer(current.session, request.id, choice)}
+    <div className={`app ${isOpen ? "open" : ""} ${current && isWide ? "wide" : ""}`}>
+      {notice && (
+        <div className="notice" role="status">
+          {notice}
+          <button onClick={() => setNotice(null)}>Dismiss</button>
+        </div>
+      )}
+      <OfficeView
+        sessions={listed}
+        colors={colors}
+        selected={current?.session ?? null}
+        isStarting={!current && form !== null}
+        onOpen={select}
+        onNew={openForm}
+        onClose={() => select(null)}
+      />
+      {isOpen && (
+        <main className="panel">
+          {outdated ? (
+            <OldSessions onContinue={moveOldSessions} />
+          ) : current ? (
+            <>
+              <header>
+                <div>
+                  <h1>{sessionName(current)}</h1>
+                  <p>
+                    {current.agent && `${agentNames[current.agent]} in `}
+                    {folderName(current.cwd)}. {stateLabel(current.status)}
+                    {current.status.since > 0 && `, ${duration(current.status.since, now)}`}
+                  </p>
+                  {current.status.prompt && <p title={current.status.prompt}>You asked: {current.status.prompt}</p>}
+                  {current.status.detail && <p title={current.status.detail}>
+                      {current.status.activity === "working" && "Now: "}
+                      {current.status.detail}
+                    </p>}
+                </div>
+                <div className="buttons">
+                  <button onClick={() => stopSession(current.session).catch((error) => setNotice(String(error)))}>
+                    Stop session
+                  </button>
+                  <button className="size" onClick={toggleWide}>
+                    {isWide ? "Show office" : "Hide office"}
+                  </button>
+                  <button onClick={() => select(null)}>Close</button>
+                </div>
+              </header>
+              {request && (
+                <RequestCard
+                  key={`${current.session}/${request.id}`}
+                  request={request}
+                  waiting={current.status.requests.length - 1}
+                  onAnswer={(choice) => answer(current.session, request.id, choice)}
+                />
+              )}
+              <TerminalView key={current.session} session={current.session} onError={setNotice} />
+            </>
+          ) : (
+            form && (
+              <NewSession
+                key={form.folder}
+                sessions={sessions}
+                startIn={form.folder}
+                onStart={start}
+                onClose={() => setForm(null)}
               />
-            )}
-            <TerminalView key={current.session} session={current.session} onError={setNotice} />
-          </>
-        ) : (
-          <NewSession sessions={sessions} onStart={start} />
-        )}
-      </main>
+            )
+          )}
+        </main>
+      )}
+      <SessionBar
+        sessions={sessions}
+        colors={colors}
+        selected={current?.session ?? null}
+        now={now}
+        onSelect={select}
+        onNew={() => openForm(null)}
+      />
     </div>
   );
+}
+
+function useProjectColors(sessions: Session[]) {
+  const before = useRef<ReadonlyMap<string, number>>(new Map());
+  return useMemo(() => {
+    before.current = assignColors(before.current, sessions.map((session) => session.cwd), theme.colors.length);
+    return before.current;
+  }, [sessions]);
 }
 
 function useNow(every: number) {

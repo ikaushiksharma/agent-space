@@ -1,0 +1,20 @@
+@import "@fontsource/jersey-10/latin-400.css";
+
+:root {
+  --ink: #2c2a33;
+  --soft: #5f5a62;
+  --paper: #fbf6ec;
+  --page: #e9dfce;
+  --raised: #e6dac5;
+  --hover: #dccdb3;
+  --line: #cdbda3;
+  --sheet: #fffdf8;
+  --need: #cf3a26;
+  --need-fill: #b8301e;
+  --need-paper: #fbe6df;
+  --warn-paper: #f4e4c6;
+  --focus: #2f6f73;
+  --title-font: "Jersey 10", -apple-system, system-ui, sans-serif;
+  /* Stepped corners, like the drawings. */
+  --edge: 0 -3px var(--ink), 0 3px var(--ink), -3px 0 var(--ink), 3px 0 var(--ink);
+}

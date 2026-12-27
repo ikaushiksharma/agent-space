@@ -2,7 +2,7 @@
 
 A Mac app that shows your coding agents at work in a small pixel office, and lets you answer them from there.
 
-**Status:** early. The app runs real Claude Code and Codex sessions in a plain window, tells you when one needs you, and lets you allow or deny from there. The office comes next. See the [requirements](docs/PRD.md) and the [implementation plan](docs/IMPLEMENTATION.md).
+**Status:** early. The app runs real Claude Code and Codex sessions in a pixel-art office. Working agents sit in their project's studio, finished ones wait in the review room and free ones are in the kitchen. An agent that needs you raises its hand, and you can allow or deny from there. Bringing in older chats comes next. See the [requirements](docs/PRD.md) and the [implementation plan](docs/IMPLEMENTATION.md).
 
 ## Run it
 

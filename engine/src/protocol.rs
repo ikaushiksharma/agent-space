@@ -86,6 +86,11 @@ pub struct SessionInfo {
     /// Sessions are listed in the order they started.
     #[serde(default)]
     pub started: u64,
+    /// The terminal's size, for reading its output without opening it.
+    #[serde(default)]
+    pub cols: u16,
+    #[serde(default)]
+    pub rows: u16,
     /// Missing from version 1, whose sessions a newer app still has to list.
     #[serde(default)]
     pub status: Status,

@@ -339,11 +339,14 @@ impl Engine {
             .values()
             .map(|session| {
                 let followed = agents.get(&session.options.session);
+                let (cols, rows) = session.size();
                 SessionInfo {
                     session: session.options.session.clone(),
                     cwd: session.options.cwd.clone(),
                     agent: session.options.agent,
                     pid: session.pid,
+                    cols,
+                    rows,
                     chat: followed.and_then(|followed| followed.chat.clone()),
                     started: followed.map_or(0, |followed| followed.started),
                     status: followed.map(|followed| followed.tracker.status().clone()).unwrap_or_default(),

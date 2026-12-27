@@ -1,0 +1,94 @@
+import { useEffect, useRef, useState } from "react";
+
+import type { Session } from "./engine";
+import { Peek } from "./Peek";
+import type { Agent } from "./scene/office";
+import { Scene, type Target } from "./scene/scene";
+import { needsYou, sessionName } from "./status";
+
+interface Props {
+  /** Nothing until they have been listed once. */
+  sessions: Session[] | null;
+  /** Each project's colour in the theme. */
+  colors: ReadonlyMap<string, number>;
+  selected: string | null;
+  /** The form for a new session is open. */
+  isStarting: boolean;
+  onOpen: (session: string) => void;
+  /** An empty desk was clicked. A studio in use tells its folder. */
+  onNew: (folder: string | null) => void;
+  onClose: () => void;
+}
+
+/** Long enough that crossing the office with the pointer opens nothing. */
+const PEEK_DELAY = 250;
+
+const agentOf = (session: Session, colors: Props["colors"]): Agent => ({
+  id: session.session,
+  project: session.cwd,
+  color: colors.get(session.cwd) ?? 0,
+  name: sessionName(session),
+  state: needsYou(session.status) ? "needs-you" : session.status.activity,
+  helpers: session.status.helpers.length,
+});
+
+export function OfficeView({ sessions, colors, selected, isStarting, ...actions }: Props) {
+  const canvas = useRef<HTMLCanvasElement>(null);
+  const names = useRef<HTMLDivElement>(null);
+  const scene = useRef<Scene>(null);
+  const [hovered, setHovered] = useState<{ id: string; x: number; y: number } | null>(null);
+  const latest = useRef(actions);
+  latest.current = actions;
+
+  useEffect(() => {
+    if (!canvas.current || !names.current) return;
+    let timer = 0;
+    let over: string | null = null;
+    const made = new Scene(canvas.current, names.current, {
+      onPick: (target: Target) => {
+        clearTimeout(timer);
+        setHovered((over = null));
+        if (!target) latest.current.onClose();
+        else if ("agent" in target) latest.current.onOpen(target.agent);
+        else latest.current.onNew(target.desk.project);
+      },
+      onHover: (id, { x, y }) => {
+        if (id === over) return;
+        over = id;
+        clearTimeout(timer);
+        setHovered(null);
+        if (id) timer = window.setTimeout(() => setHovered({ id, x, y }), PEEK_DELAY);
+      },
+    });
+    scene.current = made;
+    return () => {
+      clearTimeout(timer);
+      made.dispose();
+    };
+  }, []);
+
+  useEffect(() => {
+    // The first list is in place at once, so an empty one must not come before it.
+    if (sessions) scene.current?.update(sessions.map((session) => agentOf(session, colors)), selected, isStarting);
+  }, [sessions, colors, selected, isStarting]);
+
+  const waiting = sessions?.filter((session) => needsYou(session.status)).length ?? 0;
+  const peeked = sessions?.find((session) => session.session === hovered?.id && session.session !== selected);
+
+  return (
+    <section className="office" aria-label="Office">
+      <canvas ref={canvas} role="img" aria-label={`Office with ${sessions?.length ?? 0} agents. ${waiting} need you.`} />
+      <div className="names" ref={names} aria-hidden="true" />
+      <div className="view">
+        <button aria-label="Zoom out" title="Zoom out" onClick={() => scene.current?.zoom(-1)}>
+          −
+        </button>
+        <button aria-label="Zoom in" title="Zoom in" onClick={() => scene.current?.zoom(1)}>
+          +
+        </button>
+        <button onClick={() => scene.current?.fit()}>Fit</button>
+      </div>
+      {hovered && peeked && <Peek key={peeked.session} session={peeked} x={hovered.x} y={hovered.y} />}
+    </section>
+  );
+}

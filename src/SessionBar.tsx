@@ -1,0 +1,58 @@
+import { useEffect, useRef } from "react";
+
+import type { Session } from "./engine";
+import { theme } from "./scene/theme";
+import { agentNames, duration, folderName, needsYou, sessionName, stateLabel } from "./status";
+
+interface Props {
+  sessions: Session[];
+  colors: ReadonlyMap<string, number>;
+  selected: string | null;
+  now: number;
+  onSelect: (session: string) => void;
+  onNew: () => void;
+}
+
+export function SessionBar({ sessions, colors, selected, now, onSelect, onNew }: Props) {
+  const list = useRef<HTMLUListElement>(null);
+  const waiting = sessions.filter((session) => needsYou(session.status));
+  // The one after the open session, so that clicking again goes on to the next.
+  const next = waiting[(waiting.findIndex((session) => session.session === selected) + 1) % waiting.length];
+
+  useEffect(() => {
+    list.current?.querySelector(".selected")?.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }, [selected]);
+
+  return (
+    <nav className="bar" aria-label="Sessions">
+      <button onClick={onNew}>New session</button>
+      {next && (
+        <button className="waiting" onClick={() => onSelect(next.session)}>
+          {waiting.length === 1 ? "1 needs you" : `${waiting.length} need you`}
+        </button>
+      )}
+      {sessions.length === 0 && <p>Nobody is here yet. Click an empty desk to start an agent.</p>}
+      <ul ref={list}>
+        {sessions.map((session, index) => {
+          const { status, cwd, agent } = session;
+          const className = `${session.session === selected ? "selected" : ""} ${needsYou(status) ? "needs-you" : ""}`;
+          const time = status.since > 0 ? `, ${duration(status.since, now)}` : "";
+          return (
+            <li key={session.session}>
+              <button
+                className={className}
+                onClick={() => onSelect(session.session)}
+                title={`${agent ? `${agentNames[agent]} in ` : ""}${folderName(cwd)}`}
+              >
+                <i style={{ background: theme.colors[colors.get(cwd) ?? 0] }} />
+                <strong>{sessionName(session)}</strong>
+                <kbd>{index < 9 && `⌘${index + 1}`}</kbd>
+                <small>{stateLabel(status) + time}</small>
+              </button>
+            </li>
+          );
+        })}
+      </ul>
+    </nav>
+  );
+}
