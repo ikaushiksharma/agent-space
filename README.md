@@ -2,7 +2,7 @@
 
 A Mac app that shows your coding agents at work in a small pixel office, and lets you answer them from there.
 
-**Status:** early. The app runs real Claude Code and Codex sessions in a pixel-art office. Working agents sit in their project's studio, finished ones wait in the review room and free ones are in the kitchen. An agent that needs you raises its hand, and you can allow or deny from there. Older chats continue from the library, and Claude sessions that run in Terminal appear in the office and can be moved in. An item in the Mac's menu bar shows who needs you and takes short answers. Names and text can be hidden while you share your screen. The office comes in six themes: Garden, Christmas, Halloween, Diwali, Blossom and Beach. See the [requirements](docs/PRD.md) and the [implementation plan](docs/IMPLEMENTATION.md).
+**Status:** early. The app runs real Claude Code and Codex sessions in a pixel-art office. Working agents sit in their project's studio, finished ones wait in the review room and free ones are in the kitchen. An agent that needs you raises its hand, and you can allow or deny from there. Older chats continue from the library, and Claude sessions that run in Terminal appear in the office and can be moved in. An item in the Mac's menu bar shows who needs you and takes short answers. Names and text can be hidden while you share your screen. The office comes in six themes: Garden, Christmas, Halloween, Diwali, Blossom and Beach. See the [requirements](docs/PRD.md), the [implementation plan](docs/IMPLEMENTATION.md), and the [handoff](docs/HANDOFF.md) for what comes next.
 
 ## Run it
 
