@@ -67,10 +67,11 @@ function useLastLines(session: string | null) {
         if (!found || closed) return;
         // Agents draw for their terminal's size, so any other would garble it.
         terminal = new Terminal({ cols: found.cols || 100, rows: found.rows || 30, scrollback: 0 });
-        return attachSession(session, ({ replay, data }) => {
+        return attachSession(session, ({ replay, data }, done) => {
           if (closed || !terminal) return;
           if (replay) terminal.reset();
           terminal.write(data, () => {
+            done();
             if (!closed) timer ||= window.setTimeout(read, replay ? 0 : REFRESH_MS);
           });
         });

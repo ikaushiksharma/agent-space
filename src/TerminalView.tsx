@@ -107,13 +107,14 @@ export function TerminalView({ session, onError }: Props) {
 
     resizeSession(session, terminal.cols, terminal.rows)
       .then(() =>
-        attachSession(session, ({ replay, data }) => {
+        attachSession(session, ({ replay, data }, done) => {
           if (closed) return;
-          if (!replay) return terminal.write(data);
+          if (!replay) return terminal.write(data, done);
           replaying = true;
           terminal.reset();
           terminal.write(data, () => {
             replaying = false;
+            done();
           });
         }),
       )

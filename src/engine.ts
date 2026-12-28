@@ -147,10 +147,12 @@ function inTurn<T>(job: () => Promise<T>) {
 
 export const detachSession = (session: string) => inTurn(() => invoke<void>("detach_session", { session }));
 
-export function attachSession(session: string, onOutput: (output: TerminalOutput) => void) {
+/** Call `done` once the output is drawn. More only comes after that, so a busy agent can't flood the window. */
+export function attachSession(session: string, onOutput: (output: TerminalOutput, done: () => void) => void) {
+  const done = () => void invoke<void>("output_drawn", { session, output: output.id }).catch(() => {});
   const output = new Channel<ArrayBuffer>((message) => {
     const bytes = new Uint8Array(message);
-    onOutput({ replay: bytes[0] === 1, data: bytes.subarray(1) });
+    onOutput({ replay: bytes[0] === 1, data: bytes.subarray(1) }, done);
   });
   return inTurn(() => invoke<void>("attach_session", { session, output }));
 }

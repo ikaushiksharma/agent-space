@@ -66,6 +66,8 @@ Memory stayed under 190 MB. These numbers include about one point for the test w
 
 **The rule behind it:** every new picture costs about the same however little changed. So count pictures, not details. The first version of the snow drew more pictures and used 6%. `scene.ts` decides when a picture is drawn.
 
+**Terminal output waits for the window.** Everything sent to the window piles up in its memory if it can't draw it in time. Without a limit, 15 seconds of output at full speed froze the app, at 300% CPU and more than 5 GB. So `screen.rs` sends the next piece only after the window has drawn the last one. A window that is more than 1 MB behind skips ahead to the latest screen. With this, the same test stays under 350 MB.
+
 ## Working on it
 
 - **Never stop the engine without looking at what runs in it.** It holds the user's real sessions. To try the whole app, build a copy with another identifier.

@@ -7,7 +7,8 @@ use tauri::{State, async_runtime};
 use uuid::Uuid;
 
 use crate::chats::{self, Chat};
-use crate::engine::{Engine, TerminalData};
+use crate::engine::Engine;
+use crate::screen::TerminalData;
 use crate::terminals::{self, Terminal};
 
 type Reply<T> = Result<T, String>;
@@ -197,6 +198,12 @@ pub async fn attach_session(engine: State<'_, Engine>, session: String, output: 
 pub async fn detach_session(engine: State<'_, Engine>, session: String) -> Reply<()> {
     engine.hide(&session);
     ask(&engine, Command::Detach { session }).await.map(drop)
+}
+
+/// The window has drawn the last output of this terminal and can take more.
+#[tauri::command]
+pub fn output_drawn(engine: State<'_, Engine>, session: String, output: u32) {
+    engine.drawn(session, output);
 }
 
 /// Not async, so keys stay in the order they were typed.

@@ -15,10 +15,11 @@ use agent_engine::protocol::{Call, Command, Desk, Frame, Message, SessionId, Ses
 use agent_engine::server;
 use anyhow::{Context, Result, bail, ensure};
 use serde::Serialize;
-use tauri::ipc::{Channel, InvokeResponseBody, IpcResponse};
+use tauri::ipc::Channel;
 
 use crate::launch;
 use crate::notify::Alerts;
+use crate::screen::{Screen, TerminalData};
 
 type Emit = Box<dyn Fn(&str, serde_json::Value) + Send + Sync>;
 /// Gets all sessions, and whether text is hidden.
@@ -31,21 +32,8 @@ const REPLY_TIMEOUT: Duration = Duration::from_secs(10);
 const START_TIMEOUT: Duration = Duration::from_secs(5);
 /// Longer than the engine waits before it forces an agent to end.
 const STOP_TIMEOUT: Duration = Duration::from_secs(12);
-
-/// Terminal bytes for the window: one byte that says whether this is a replay, then the bytes.
-pub struct TerminalData(Vec<u8>);
-
-impl TerminalData {
-    fn new(replay: bool, data: &[u8]) -> Self {
-        Self([&[u8::from(replay)], data].concat())
-    }
-}
-
-impl IpcResponse for TerminalData {
-    fn body(self) -> tauri::Result<InvokeResponseBody> {
-        Ok(InvokeResponseBody::Raw(self.0))
-    }
-}
+/// Leaves the window time for clicks and keys while an agent writes faster than it can draw.
+const CATCH_UP: Duration = Duration::from_millis(250);
 
 #[derive(Clone, Serialize)]
 struct Exited {
@@ -72,7 +60,7 @@ struct Inner {
     folder: PathBuf,
     connection: Mutex<Option<Connection>>,
     /// The terminals on screen.
-    shown: Mutex<HashMap<SessionId, Channel<TerminalData>>>,
+    shown: Mutex<HashMap<SessionId, Screen>>,
     alerts: Alerts,
     /// All sessions as last heard, for the menu bar. The window may be asleep.
     sessions: Mutex<Vec<SessionInfo>>,
@@ -116,7 +104,22 @@ impl Engine {
     }
 
     pub fn show(&self, session: SessionId, output: Channel<TerminalData>) {
-        self.0.shown.lock().unwrap().insert(session, output);
+        self.0.shown.lock().unwrap().insert(session, Screen::new(output));
+    }
+
+    /// The window has drawn what it got. `output` tells which terminal, in case another took its place.
+    pub fn drawn(&self, session: SessionId, output: u32) {
+        let mut shown = self.0.shown.lock().unwrap();
+        let Some(screen) = shown.get_mut(&session).filter(|screen| screen.id() == output) else { return };
+        if screen.drawn() {
+            let engine = self.clone();
+            thread::spawn(move || {
+                thread::sleep(CATCH_UP);
+                if engine.0.shown.lock().unwrap().contains_key(&session) {
+                    let _ = engine.ask(Command::Attach { session });
+                }
+            });
+        }
     }
 
     pub fn hide(&self, session: &str) {
@@ -312,8 +315,8 @@ impl Engine {
 
     fn receive(&self, frame: Frame, waiting: &Mutex<HashMap<u64, Sender<Message>>>) {
         match frame {
-            Frame::Replay(session, data) => self.draw(&session, true, &data),
-            Frame::Output(session, data) => self.draw(&session, false, &data),
+            Frame::Replay(session, data) => self.draw(&session, |screen| screen.replay(data)),
+            Frame::Output(session, data) => self.draw(&session, |screen| screen.output(&data)),
             Frame::Input(..) => {}
             Frame::Json(data) => match serde_json::from_slice(&data) {
                 Ok(Message::Exited { session, code }) => {
@@ -359,9 +362,9 @@ impl Engine {
         }
     }
 
-    fn draw(&self, session: &str, replay: bool, data: &[u8]) {
-        if let Some(output) = self.0.shown.lock().unwrap().get(session) {
-            let _ = output.send(TerminalData::new(replay, data));
+    fn draw(&self, session: &str, draw: impl FnOnce(&mut Screen)) {
+        if let Some(screen) = self.0.shown.lock().unwrap().get_mut(session) {
+            draw(screen);
         }
     }
 }

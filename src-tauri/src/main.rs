@@ -5,6 +5,7 @@ mod launch;
 mod menubar;
 mod notify;
 mod remove;
+mod screen;
 mod terminals;
 mod window;
 
@@ -45,6 +46,7 @@ fn main() {
             commands::continue_sessions,
             commands::attach_session,
             commands::detach_session,
+            commands::output_drawn,
             commands::send_input,
             commands::resize_session,
             commands::stop_session,
