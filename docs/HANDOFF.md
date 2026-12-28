@@ -76,6 +76,7 @@ Memory stayed under 190 MB. These numbers include about one point for the test w
 - Measure CPU with the window visible. A hidden one pauses and looks far too cheap. Compare the old and new version at the same time, because other programs change the numbers.
 - A new theme is one entry in `theme-studio/skins.ts`. Then run `npm run theme <name>`, which needs Google Chrome.
 - If a new engine version changes the messages between app and engine, raise `VERSION` in `engine/src/protocol.rs`.
+- `.github/workflows/release.yml` publishes a release for every push to `main`. It uses the Rust version named at the top, so raise that when you move to a newer one. GitHub's free plan covers roughly 190 minutes a month on its Macs for a private repo.
 
 ## Known gaps
 

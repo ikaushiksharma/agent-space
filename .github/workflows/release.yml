@@ -1,0 +1,70 @@
+# Checks and builds every push to main, and publishes the app as a release.
+name: Release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+env:
+  # The version used to write the code, so a newer one can't fail the checks by itself.
+  RUST: 1.101.0
+
+jobs:
+  release:
+    runs-on: macos-26
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 26
+          cache: npm
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install "$RUST" --profile minimal --component clippy,rustfmt
+          rustup default "$RUST"
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: rust-${{ env.RUST }}-${{ hashFiles('Cargo.lock') }}
+
+      - run: npm ci
+
+      - run: npm run check
+
+      # 0.1.0 in tauri.conf.json becomes 0.1.<number of this run>.
+      - name: Choose the version
+        run: |
+          base=$(node -p "require('./src-tauri/tauri.conf.json').version.split('.').slice(0, 2).join('.')")
+          echo "VERSION=$base.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+
+      - name: Build the app
+        run: npm run build -- --config "{\"version\":\"$VERSION\"}"
+
+      - name: Pack the app
+        run: |
+          app="target/release/bundle/macos/Agent Space.app"
+          codesign --verify --deep --strict "$app"
+          # ditto keeps the signature intact.
+          ditto -c -k --keepParent "$app" "Agent-Space-$VERSION.zip"
+
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cat > notes.md <<'NOTES'
+          For Macs with an Apple chip. Unzip it and move **Agent Space** to your Applications folder.
+
+          The app isn't notarized by Apple, so macOS blocks a downloaded copy the first time. Open it once, then choose **System Settings > Privacy & Security > Open Anyway**.
+          NOTES
+          gh release create "v$VERSION" "Agent-Space-$VERSION.zip" \
+            --target "$GITHUB_SHA" --title "Agent Space $VERSION" --notes-file notes.md --generate-notes

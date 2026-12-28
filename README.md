@@ -16,6 +16,12 @@ npm run check    # types, formatting, lint and tests
 npm run theme    # draws the themes' images again, needs Google Chrome
 ```
 
+## Releases
+
+Every push to `main` is checked and built by GitHub, and published under **Releases** as `v0.1.<number>`. If a check fails, nothing is published. For the next larger version, change `version` in `src-tauri/tauri.conf.json`. To push without a release, put `[skip ci]` in the message of the last commit.
+
+The app isn't notarized by Apple, so macOS blocks a downloaded copy the first time. Open it once, then choose **System Settings > Privacy & Security > Open Anyway**.
+
 ## How it works
 
 ```
